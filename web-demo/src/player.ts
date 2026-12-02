@@ -17,7 +17,7 @@ const PPI = 40;
 const picture = document.createElement("canvas");
 let havePicture = false;
 let calibrating = true;
-let view: "table" | "proj" = "table";
+let view: "table" | "plain" | "proj" = "table";
 
 function show(): void {
   scene.setCalibrating(calibrating);
@@ -27,10 +27,21 @@ function show(): void {
   else scene.setPicture(picture, PPI);
   $("scene").hidden = view !== "table";
   flat.hidden = view !== "proj";
+  $("plain").hidden = view !== "plain";
+  $("v-plain").classList.toggle("on", view === "plain");
   $("v-table").classList.toggle("on", view === "table");
   $("v-proj").classList.toggle("on", view === "proj");
   $("p-view").hidden = view !== "table";
   drawFlat();
+  drawPlain();
+}
+
+/** The players' picture as it is, fitted to the window (the canvas keeps the picture's own pixels; CSS fits it). */
+function drawPlain(): void {
+  if (view !== "plain" || !havePicture) return;
+  const c = $<HTMLCanvasElement>("plain-canvas");
+  if (c.width !== picture.width || c.height !== picture.height) Object.assign(c, { width: picture.width, height: picture.height });
+  (c.getContext("2d") as CanvasRenderingContext2D).drawImage(picture, 0, 0);
 }
 
 /** The projector's output: its 1280 × 720 frame, scaled to fit the window, the picture warped inside it. */
@@ -73,6 +84,7 @@ window.addEventListener("message", (e) => {
   if (first) show();
   else if (!calibrating) {
     if (view === "table") scene.setPicture(picture, PPI);
+    else if (view === "plain") drawPlain();
     else drawFlat();
   }
 });
@@ -92,6 +104,10 @@ $("v-table").onclick = () => {
   view = "table";
   show();
   scene.redraw();
+};
+$("v-plain").onclick = () => {
+  view = "plain";
+  show();
 };
 $("v-proj").onclick = () => {
   view = "proj";
