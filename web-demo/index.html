@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Project Terra demo</title>
+    <meta name="description" content="Project Terra web demo: a dungeon battle map with dynamic lighting, a DM screen and a player view." />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Project Terra <span>demo</span></h1>
+      <div class="seg">
+        <button id="mode-dm" class="on">DM view</button>
+        <button id="mode-players">Players' view</button>
+      </div>
+      <div class="seg" role="group" aria-label="Tool">
+        <button id="tool-move" class="on" title="Drag tokens, tap doors and torches">✋ Move</button>
+        <button id="tool-reveal" title="Paint to show an area to the players">☀ Reveal</button>
+        <button id="tool-cover" title="Paint to hide an area again">☁ Cover</button>
+      </div>
+      <button id="open-cal">📐 Calibrate table</button>
+      <button id="open-players" class="primary">Open player window</button>
+    </header>
+    <main>
+      <div class="stage"><canvas id="map" aria-label="Battle map"></canvas></div>
+      <aside>
+        <section>
+          <h2>Table</h2>
+          <label class="check"><input type="checkbox" id="sight-on" /> Sight follows tokens</label>
+          <label class="check"><input type="checkbox" id="daylight" /> Daylight (no darkness)</label>
+          <label class="check"><input type="checkbox" id="show-light" /> Show lighting on DM view</label>
+          <label class="check"><input type="checkbox" id="show-sight" /> Show party lines of sight</label>
+          <div class="row">
+            <button id="reset-fog">Reset explored</button>
+            <button id="reset-all">Reset scene</button>
+          </div>
+        </section>
+        <section>
+          <h2>Selected</h2>
+          <div id="detail"></div>
+        </section>
+        <section>
+          <h2>Tokens</h2>
+          <div id="tokens"></div>
+        </section>
+        <section class="help">
+          <h2>How to use</h2>
+          <ul>
+            <li>Drag any token. Sight and light follow it live, and what the party has seen stays as grey memory.</li>
+            <li>
+              Reveal and Cover paint areas in or out of the players' view by hand. Turn off “Sight follows tokens” to run the fog only by
+              hand.
+            </li>
+            <li>Tap a door to open or close it.</li>
+            <li>Tap a torch flame to light or snuff it.</li>
+            <li>“Open player window” shows only what the party can see. Put it on a second screen or projector.</li>
+          </ul>
+          <p class="small">
+            Map from Terra's seeded generator. Monsters are from the SRD 5.2 (CC BY 4.0, Wizards of the Coast). Light radii: SRD 5.2
+            Adventuring Gear. Token art from <a href="https://game-icons.net">game-icons.net</a> by Lorc, Delapouite and contributors (CC BY
+            3.0).
+          </p>
+        </section>
+      </aside>
+    </main>
+    <dialog id="cal">
+      <div class="cal-head">
+        <h2>Table calibration</h2>
+        <button id="cal-close" aria-label="Close">✕</button>
+      </div>
+      <p class="cal-steps">
+        At the table, a projector is never square on. Tape a rectangle of known size on the mat (here <b>24 × 16 in</b>, the yellow tape),
+        then drag the four white corners until the projected rectangle sits on the tape. Terra then warps everything it projects so each
+        grid square is exactly 1 inch on the table, under the players' minis.
+      </p>
+      <div id="projector" class="projector">
+        <svg id="tape" class="tape"></svg>
+        <div class="warp-clip"><canvas id="warp"></canvas></div>
+        <div class="handle" data-i="0"></div>
+        <div class="handle" data-i="1"></div>
+        <div class="handle" data-i="2"></div>
+        <div class="handle" data-i="3"></div>
+      </div>
+      <div class="cal-bar">
+        <span id="cal-status">Drag the corners onto the tape.</span>
+        <div class="seg">
+          <button id="cal-grid" class="on">Test grid</button>
+          <button id="cal-map">Live map</button>
+        </div>
+        <button id="cal-crooked">Move projector</button>
+        <button id="cal-snap">Snap to tape</button>
+        <label class="check"><input type="checkbox" id="cal-apply" /> Warp player window</label>
+      </div>
+    </dialog>
+    <div id="toast" role="status"></div>
+    <script type="module" src="dm.js"></script>
+  </body>
+</html>

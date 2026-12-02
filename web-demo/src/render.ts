@@ -1,0 +1,503 @@
+// Drawing for both views. Everything is drawn in map pixels (PPI pixels per inch) on offscreen canvases; the views
+// scale the result to fit. The player frame is built here, in the DM page, and only its picture goes to the players.
+import type { Point } from "../../src/core/homography.ts";
+import { blockers } from "../../src/core/light.ts";
+import { drawMap } from "../../src/core/mapdraw.ts";
+import { floorAt, type Door, type GenMap, type Segment } from "../../src/core/mapgen.ts";
+import { clearLine, visibility } from "./geometry.ts";
+import { ICONS, type IconName } from "./icons.ts";
+import { CARRY_FEET, type Token } from "./scene.ts";
+
+export const PPI = 40;
+
+type Canvas = HTMLCanvasElement;
+const canvas = (w: number, h: number): Canvas => Object.assign(document.createElement("canvas"), { width: w, height: h });
+const ctx2d = (c: Canvas) => c.getContext("2d") as CanvasRenderingContext2D;
+
+export type Source = { at: Point; brightIn: number; reachIn: number; kind: string };
+
+export type World = {
+  map: GenMap;
+  doors: Door[];
+  /** Map lights by index: whether each is lit. */
+  lit: boolean[];
+  tokens: Token[];
+  daylight: boolean;
+  /** Sight follows tokens: the party uncovers what it sees. Off, players see only what the DM reveals by hand. */
+  sightOn: boolean;
+};
+
+/** Cells per inch of the DM's hand-revealed grid. */
+const CELLS = 8;
+
+export class Renderer {
+  readonly w: number;
+  readonly h: number;
+  private readonly base: Canvas;
+  private readonly memory: Canvas;
+  private readonly light = canvas(1, 1);
+  private readonly vis = canvas(1, 1);
+  private readonly explored = canvas(1, 1);
+  private readonly tmp = canvas(1, 1);
+  private readonly tmp2 = canvas(1, 1);
+  private readonly revealed = canvas(1, 1);
+  private readonly cols: number;
+  private readonly rows: number;
+  private readonly grid: Uint8Array;
+
+  constructor(map: GenMap) {
+    // Terra's own pencil drawing of the generated map, without doors: they open and close, so they're drawn live.
+    const px = drawMap({ ...map, doors: [] }, PPI);
+    this.w = px.width;
+    this.h = px.height;
+    this.base = canvas(this.w, this.h);
+    ctx2d(this.base).putImageData(new ImageData(new Uint8ClampedArray(px.data), px.width, px.height), 0, 0);
+    // Remembered areas: the same drawing in grey, darker.
+    this.memory = canvas(this.w, this.h);
+    const g = new Uint8ClampedArray(px.data);
+    for (let i = 0; i < g.length; i += 4) {
+      const v = (0.3 * (g[i] as number) + 0.59 * (g[i + 1] as number) + 0.11 * (g[i + 2] as number)) * 0.38;
+      g[i] = v;
+      g[i + 1] = v * 1.02;
+      g[i + 2] = v * 1.12;
+    }
+    ctx2d(this.memory).putImageData(new ImageData(g, px.width, px.height), 0, 0);
+    for (const c of [this.light, this.vis, this.explored, this.tmp, this.tmp2]) Object.assign(c, { width: this.w, height: this.h });
+    this.cols = map.width * CELLS;
+    this.rows = map.height * CELLS;
+    this.grid = new Uint8Array(this.cols * this.rows);
+    Object.assign(this.revealed, { width: this.cols, height: this.rows });
+    this.resetFog();
+  }
+
+  resetFog(): void {
+    const c = ctx2d(this.explored);
+    c.fillStyle = "#000";
+    c.fillRect(0, 0, this.w, this.h);
+    this.grid.fill(0);
+    this.paintRevealed();
+  }
+
+  /** The DM's brush: reveal (or cover) a disc of radius `r` inches. Covering also wipes the players' memory there. */
+  brush(p: Point, r: number, reveal: boolean): void {
+    for (let y = Math.max(0, Math.floor((p.y - r) * CELLS)); y < Math.min(this.rows, Math.ceil((p.y + r) * CELLS)); y++)
+      for (let x = Math.max(0, Math.floor((p.x - r) * CELLS)); x < Math.min(this.cols, Math.ceil((p.x + r) * CELLS)); x++)
+        if (Math.hypot((x + 0.5) / CELLS - p.x, (y + 0.5) / CELLS - p.y) <= r) this.grid[y * this.cols + x] = reveal ? 1 : 0;
+    if (!reveal) {
+      const e = ctx2d(this.explored);
+      e.globalCompositeOperation = "source-over";
+      e.fillStyle = "#000";
+      e.beginPath();
+      e.arc(p.x * PPI, p.y * PPI, r * PPI, 0, Math.PI * 2);
+      e.fill();
+    }
+    this.paintRevealed();
+  }
+
+  private isRevealed(p: Point): boolean {
+    const x = Math.floor(p.x * CELLS);
+    const y = Math.floor(p.y * CELLS);
+    return x >= 0 && y >= 0 && x < this.cols && y < this.rows && this.grid[y * this.cols + x] === 1;
+  }
+
+  private paintRevealed(): void {
+    const c = ctx2d(this.revealed);
+    const d = c.createImageData(this.cols, this.rows);
+    for (let i = 0; i < this.grid.length; i++) {
+      const v = this.grid[i] ? 255 : 0;
+      d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = v;
+      d.data[i * 4 + 3] = 255;
+    }
+    c.putImageData(d, 0, 0);
+  }
+
+  segments(world: World): Segment[] {
+    return blockers({ walls: world.map.walls, doors: world.doors, things: world.map.things });
+  }
+
+  sources(world: World): Source[] {
+    const fps = world.map.feetPerSquare;
+    const fixed = world.map.lights.flatMap((l, i) =>
+      world.lit[i] ? [{ at: l.at, brightIn: l.brightFt / fps, reachIn: (l.brightFt + l.dimFt) / fps, kind: l.kind }] : [],
+    );
+    const carried = world.tokens.flatMap((t) => {
+      const f = CARRY_FEET[t.carry];
+      return f.bright && onFloor(world, t)
+        ? [{ at: t.at, brightIn: f.bright / fps, reachIn: (f.bright + f.dim) / fps, kind: t.carry }]
+        : [];
+    });
+    return [...fixed, ...carried];
+  }
+
+  /** Each party token's line of sight polygon (to the walls; light decides what in it is seen). */
+  sights(world: World, segs: Segment[]): { token: Token; poly: Point[] }[] {
+    const far = Math.hypot(world.map.width, world.map.height);
+    if (!world.sightOn) return [];
+    return world.tokens
+      .filter((t) => t.side === "party" && onFloor(world, t))
+      .map((token) => ({ token, poly: visibility(token.at, segs, far) }));
+  }
+
+  /** Whether any party token can see the point: a clear line, and the point lit or inside their darkvision. */
+  partySees(world: World, segs: Segment[], srcs: Source[], p: Point): boolean {
+    if (this.isRevealed(p)) return true;
+    if (!world.sightOn) return false;
+    const lit = world.daylight || srcs.some((s) => Math.hypot(s.at.x - p.x, s.at.y - p.y) <= s.reachIn && clearLine(s.at, p, segs));
+    return world.tokens.some(
+      (t) =>
+        t.side === "party" &&
+        onFloor(world, t) &&
+        clearLine(t.at, p, segs) &&
+        (lit || Math.hypot(t.at.x - p.x, t.at.y - p.y) <= t.darkvisionFt / world.map.feetPerSquare),
+    );
+  }
+
+  /** Monsters the players can see now: some part of the token seen, and not hidden by the DM. */
+  seenMonsters(world: World, segs: Segment[], srcs: Source[]): Set<string> {
+    const seen = new Set<string>();
+    for (const t of world.tokens) {
+      if (t.side !== "monster" || t.hidden) continue;
+      const probes = [
+        t.at,
+        ...[0, 1, 2, 3].map((i) => ({ x: t.at.x + Math.cos(i * 1.571) * t.r * 0.8, y: t.at.y + Math.sin(i * 1.571) * t.r * 0.8 })),
+      ];
+      if (probes.some((p) => this.partySees(world, segs, srcs, p))) seen.add(t.id);
+    }
+    return seen;
+  }
+
+  private path(c: CanvasRenderingContext2D, poly: readonly Point[]): void {
+    c.beginPath();
+    poly.forEach((p, i) => (i ? c.lineTo(p.x * PPI, p.y * PPI) : c.moveTo(p.x * PPI, p.y * PPI)));
+    c.closePath();
+  }
+
+  /** The light map: white in bright light, grey in dim, black in darkness. */
+  private drawLight(world: World, segs: Segment[], srcs: Source[]): void {
+    const c = ctx2d(this.light);
+    c.globalCompositeOperation = "source-over";
+    c.fillStyle = world.daylight ? "#fff" : "#000";
+    c.fillRect(0, 0, this.w, this.h);
+    if (world.daylight) return;
+    c.globalCompositeOperation = "lighten";
+    for (const s of srcs) this.glow(c, s.at, s.brightIn, s.reachIn, visibility(s.at, segs, s.reachIn), 255, 128);
+  }
+
+  /** A light (or darkvision) filling `poly` out to `reach`: `inner` grey to `bright`, then `outer` grey, fading at the edge. */
+  private glow(c: CanvasRenderingContext2D, at: Point, bright: number, reach: number, poly: Point[], inner: number, outer: number): void {
+    const g = c.createRadialGradient(at.x * PPI, at.y * PPI, 0, at.x * PPI, at.y * PPI, reach * PPI);
+    const k = bright / reach;
+    const grey = (v: number) => `rgb(${v},${v},${v})`;
+    g.addColorStop(0, grey(inner));
+    if (k > 0) {
+      g.addColorStop(Math.max(0, k - 0.04), grey(inner));
+      g.addColorStop(Math.min(1, k + 0.04), grey(outer));
+    }
+    g.addColorStop(0.9, grey(outer));
+    g.addColorStop(1, grey(0));
+    c.save();
+    this.path(c, poly);
+    c.clip();
+    c.fillStyle = g;
+    c.fillRect(0, 0, this.w, this.h);
+    c.restore();
+  }
+
+  /** What the party sees: each token's sight polygon, filled with the light map and its own darkvision. */
+  private drawVis(world: World, segs: Segment[], sights: { token: Token; poly: Point[] }[]): void {
+    const c = ctx2d(this.vis);
+    c.globalCompositeOperation = "source-over";
+    c.fillStyle = "#000";
+    c.fillRect(0, 0, this.w, this.h);
+    c.globalCompositeOperation = "lighten";
+    const fps = world.map.feetPerSquare;
+    for (const { token, poly } of sights) {
+      c.save();
+      this.path(c, poly);
+      c.clip();
+      c.drawImage(this.light, 0, 0);
+      c.restore();
+      const dv = token.darkvisionFt / fps;
+      // Darkvision: darkness within range is seen as if dim light (SRD 5.2), so a mid grey.
+      if (dv > 0 && !world.daylight)
+        this.glow(
+          c,
+          token.at,
+          0,
+          dv,
+          poly.map((p) => clampTo(token.at, p, dv)),
+          112,
+          112,
+        );
+    }
+    // What the DM revealed by hand is shown in full.
+    c.imageSmoothingEnabled = true;
+    c.drawImage(this.revealed, 0, 0, this.w, this.h);
+    const e = ctx2d(this.explored);
+    e.globalCompositeOperation = "lighten";
+    e.drawImage(this.vis, 0, 0);
+  }
+
+  /** Recompute light, sight and memory for the world as it now stands. */
+  update(world: World): { segs: Segment[]; srcs: Source[]; seen: Set<string>; sights: { token: Token; poly: Point[] }[] } {
+    const segs = this.segments(world);
+    const srcs = this.sources(world);
+    this.drawLight(world, segs, srcs);
+    const sights = this.sights(world, segs);
+    this.drawVis(world, segs, sights);
+    return { segs, srcs, sights, seen: this.seenMonsters(world, segs, srcs) };
+  }
+
+  /** The DM's picture: the whole map, lighting shown but never hiding anything. */
+  drawDm(
+    out: Canvas,
+    world: World,
+    seen: Set<string>,
+    opts: { showLight: boolean; showSight: boolean; selected: string | null },
+    sights: { token: Token; poly: Point[] }[],
+  ): void {
+    const c = ctx2d(out);
+    c.globalCompositeOperation = "source-over";
+    c.drawImage(this.base, 0, 0);
+    if (opts.showLight) {
+      const t = ctx2d(this.tmp);
+      t.globalCompositeOperation = "source-over";
+      t.fillStyle = "rgb(95,100,125)";
+      t.fillRect(0, 0, this.w, this.h);
+      t.globalCompositeOperation = "lighten";
+      t.drawImage(this.light, 0, 0);
+      c.globalCompositeOperation = "multiply";
+      c.drawImage(this.tmp, 0, 0);
+      c.globalCompositeOperation = "source-over";
+    }
+    if (opts.showSight) {
+      c.save();
+      c.setLineDash([8, 6]);
+      c.lineWidth = 2;
+      for (const s of sights) {
+        c.strokeStyle = s.token.color;
+        c.globalAlpha = 0.7;
+        this.path(c, s.poly);
+        c.stroke();
+      }
+      c.restore();
+    }
+    if (!world.sightOn) {
+      // Sight off: shade what the players can't see, so the DM knows what is still hidden.
+      const t = ctx2d(this.tmp);
+      t.globalCompositeOperation = "source-over";
+      t.fillStyle = "rgb(150,150,190)";
+      t.fillRect(0, 0, this.w, this.h);
+      t.globalCompositeOperation = "lighten";
+      t.drawImage(this.revealed, 0, 0, this.w, this.h);
+      c.globalCompositeOperation = "multiply";
+      c.drawImage(this.tmp, 0, 0);
+      c.globalCompositeOperation = "source-over";
+    }
+    this.drawDoors(c, world.doors);
+    this.drawLights(c, world);
+    drawGrid(c, this.w, this.h, 0.14);
+    for (const t of world.tokens) drawToken(c, t, { dm: true, seen: seen.has(t.id), selected: t.id === opts.selected });
+  }
+
+  /** The players' picture: only what the party sees now, plus remembered ground in grey. No hidden data goes in. */
+  drawPlayer(out: Canvas, world: World, seen: Set<string>): void {
+    // Remembered: the grey drawing, as far as it has been seen.
+    const m = ctx2d(this.tmp);
+    m.globalCompositeOperation = "source-over";
+    m.drawImage(this.memory, 0, 0);
+    m.globalCompositeOperation = "multiply";
+    m.drawImage(this.explored, 0, 0);
+    // Seen now: the drawing in its light, doors and lights on it.
+    const v = ctx2d(this.tmp2);
+    v.globalCompositeOperation = "source-over";
+    v.drawImage(this.base, 0, 0);
+    this.drawDoors(v, world.doors);
+    this.drawLights(v, world);
+    v.globalCompositeOperation = "multiply";
+    v.drawImage(this.vis, 0, 0);
+    const c = ctx2d(out);
+    c.globalCompositeOperation = "source-over";
+    c.fillStyle = "#000";
+    c.fillRect(0, 0, this.w, this.h);
+    c.drawImage(this.tmp, 0, 0);
+    c.globalCompositeOperation = "lighten";
+    c.drawImage(this.tmp2, 0, 0);
+    c.globalCompositeOperation = "source-over";
+    // The grid only where the ground is known.
+    const g = ctx2d(this.tmp);
+    g.globalCompositeOperation = "source-over";
+    g.clearRect(0, 0, this.w, this.h);
+    drawGrid(g, this.w, this.h, 0.22);
+    g.globalCompositeOperation = "destination-in";
+    g.drawImage(this.exploredAlpha(), 0, 0);
+    c.drawImage(this.tmp, 0, 0);
+    for (const t of world.tokens) if (t.side === "party" || seen.has(t.id)) drawToken(c, t, { dm: false, seen: true, selected: false });
+  }
+
+  private alpha: Canvas | null = null;
+  /** The explored map as an alpha mask (canvas masks read alpha, the explored map is grey). */
+  private exploredAlpha(): Canvas {
+    this.alpha ??= canvas(this.w, this.h);
+    const small = 4;
+    const w = Math.ceil(this.w / small);
+    const h = Math.ceil(this.h / small);
+    const s = canvas(w, h);
+    const sc = ctx2d(s);
+    sc.drawImage(this.explored, 0, 0, w, h);
+    const d = sc.getImageData(0, 0, w, h);
+    for (let i = 0; i < d.data.length; i += 4) {
+      d.data[i + 3] = Math.min(255, (d.data[i] as number) * 2.5);
+      d.data[i] = d.data[i + 1] = d.data[i + 2] = 255;
+    }
+    sc.putImageData(d, 0, 0);
+    const a = ctx2d(this.alpha);
+    a.clearRect(0, 0, this.w, this.h);
+    a.drawImage(s, 0, 0, this.w, this.h);
+    return this.alpha;
+  }
+
+  private drawDoors(c: CanvasRenderingContext2D, doors: Door[]): void {
+    for (const d of doors) {
+      const dx = d.b.x - d.a.x;
+      const dy = d.b.y - d.a.y;
+      const len = Math.hypot(dx, dy);
+      const turn = d.open ? 1.2 : 0;
+      const ux = (dx * Math.cos(turn) - dy * Math.sin(turn)) / len;
+      const uy = (dx * Math.sin(turn) + dy * Math.cos(turn)) / len;
+      c.save();
+      c.translate(d.a.x * PPI, d.a.y * PPI);
+      c.rotate(Math.atan2(uy, ux));
+      c.fillStyle = "#b07a45";
+      c.strokeStyle = "#3a2410";
+      c.lineWidth = 2;
+      c.fillRect(0.06 * PPI, -0.13 * PPI, (len - 0.12) * PPI, 0.26 * PPI);
+      c.strokeRect(0.06 * PPI, -0.13 * PPI, (len - 0.12) * PPI, 0.26 * PPI);
+      c.restore();
+    }
+  }
+
+  private drawLights(c: CanvasRenderingContext2D, world: World): void {
+    world.map.lights.forEach((l, i) => {
+      const x = l.at.x * PPI;
+      const y = l.at.y * PPI;
+      c.save();
+      if (world.lit[i]) {
+        const g = c.createRadialGradient(x, y, 0, x, y, 0.35 * PPI);
+        g.addColorStop(0, "rgba(255,240,170,1)");
+        g.addColorStop(0.45, "rgba(255,170,40,0.95)");
+        g.addColorStop(1, "rgba(255,120,0,0)");
+        c.fillStyle = g;
+        c.beginPath();
+        c.arc(x, y, 0.35 * PPI, 0, Math.PI * 2);
+        c.fill();
+      } else {
+        c.fillStyle = "#333";
+        c.strokeStyle = "#999";
+        c.lineWidth = 1.5;
+        c.beginPath();
+        c.arc(x, y, 0.12 * PPI, 0, Math.PI * 2);
+        c.fill();
+        c.stroke();
+      }
+      c.restore();
+    });
+  }
+}
+
+/** Whether a token stands on open floor; one dragged into solid rock sees nothing and carries no light there. */
+export const onFloor = (world: World, t: Token): boolean => floorAt(world.map.ground, t.at);
+
+/** Point `p` moved toward `o` so it is no farther than `r`. */
+function clampTo(o: Point, p: Point, r: number): Point {
+  const d = Math.hypot(p.x - o.x, p.y - o.y);
+  return d <= r ? p : { x: o.x + ((p.x - o.x) * r) / d, y: o.y + ((p.y - o.y) * r) / d };
+}
+
+function drawGrid(c: CanvasRenderingContext2D, w: number, h: number, alpha: number): void {
+  c.save();
+  c.strokeStyle = `rgba(40,60,90,${alpha})`;
+  c.lineWidth = 1;
+  c.beginPath();
+  for (let x = PPI; x < w; x += PPI) (c.moveTo(x + 0.5, 0), c.lineTo(x + 0.5, h));
+  for (let y = PPI; y < h; y += PPI) (c.moveTo(0, y + 0.5), c.lineTo(w, y + 0.5));
+  c.stroke();
+  c.restore();
+}
+
+const paths = new Map<IconName, Path2D>();
+const iconPath = (name: IconName): Path2D => {
+  let p = paths.get(name);
+  if (!p) paths.set(name, (p = new Path2D(ICONS[name])));
+  return p;
+};
+
+function drawToken(c: CanvasRenderingContext2D, t: Token, o: { dm: boolean; seen: boolean; selected: boolean }): void {
+  const x = t.at.x * PPI;
+  const y = t.at.y * PPI;
+  const r = t.r * PPI * 0.88;
+  c.save();
+  if (o.dm && t.side === "monster" && (t.hidden || !o.seen)) c.globalAlpha = 0.6;
+  c.shadowColor = "rgba(0,0,0,0.65)";
+  c.shadowBlur = 8;
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
+  const g = c.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.1, x, y, r);
+  g.addColorStop(0, shadeHex(t.color, 1.25));
+  g.addColorStop(1, shadeHex(t.color, 0.7));
+  c.fillStyle = g;
+  c.fill();
+  c.shadowBlur = 0;
+  c.lineWidth = o.selected ? 5 : 3;
+  c.strokeStyle = o.selected ? "#fde047" : t.side === "party" ? "#f8fafc" : "#1c0303";
+  c.stroke();
+  // The silhouette, white, filling about two thirds of the disc.
+  const s = (r * 1.36) / 512;
+  c.save();
+  c.translate(x - 256 * s, y - 256 * s);
+  c.scale(s, s);
+  c.fillStyle = "rgba(255,255,255,0.95)";
+  c.fill(iconPath(t.icon));
+  c.restore();
+  // A small number badge tells same-kind monsters apart.
+  if (t.side === "monster") {
+    const bx = x + r * 0.72;
+    const by = y + r * 0.72;
+    const br = Math.max(7, PPI * 0.2);
+    c.beginPath();
+    c.arc(bx, by, br, 0, Math.PI * 2);
+    c.fillStyle = "#111";
+    c.fill();
+    c.lineWidth = 1.5;
+    c.strokeStyle = "#fff";
+    c.stroke();
+    c.fillStyle = "#fff";
+    c.font = `700 ${Math.round(br * 1.05)}px system-ui, sans-serif`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText(t.label.replace(/^\D+/, "") || t.label[0] || "", bx, by + 0.5);
+  }
+  if (o.dm && t.side === "monster" && (t.hidden || o.seen)) {
+    // DM badge: an eye when the players can see it, a slash when the DM hides it.
+    c.globalAlpha = 1;
+    const bx = x - r * 0.72;
+    const by = y - r * 0.72;
+    c.beginPath();
+    c.arc(bx, by, PPI * 0.2, 0, Math.PI * 2);
+    c.fillStyle = t.hidden ? "#7f1d1d" : "#065f46";
+    c.fill();
+    c.fillStyle = "#fff";
+    c.font = `700 ${Math.round(PPI * 0.24)}px system-ui, sans-serif`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText(t.hidden ? "⨯" : "◉", bx, by + 0.5);
+  }
+  c.restore();
+}
+
+/** A hex colour lightened (k > 1) or darkened (k < 1). */
+function shadeHex(hex: string, k: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (v: number) => Math.max(0, Math.min(255, Math.round(v * k)));
+  return `rgb(${ch((n >> 16) & 255)},${ch((n >> 8) & 255)},${ch(n & 255)})`;
+}
