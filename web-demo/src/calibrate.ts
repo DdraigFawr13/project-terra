@@ -158,6 +158,8 @@ function tableTexture(px: number): HTMLCanvasElement {
   return c;
 }
 
+const clampDist = (d: number) => Math.min(120, Math.max(32, d));
+
 export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; mapPpi: number; onApply: (msg: CalMessage) => void }): {
   refresh: () => void;
   resend: () => void;
@@ -192,6 +194,9 @@ export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; map
     ],
   };
   let content: "grid" | "map" = "grid";
+  /** Where the eye is, round the table: turn (radians, 0 = the DM's seat), height angle, and distance in inches. */
+  const SEAT = { yaw: 0, pitch: 0.575, dist: 53.5 };
+  const orbit = { ...SEAT };
   let cam: Cam | null = null;
   let C: Matrix = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
@@ -237,8 +242,11 @@ export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; map
   function layout(): void {
     const w = stage.clientWidth;
     const h = stage.clientHeight;
-    // Seated at the near long side, eyes about 2 ft above the table and 2 ft back from its edge.
-    cam = lookAt([0, -TH / 2 - 28, 27], [0, 2, -2], w * 0.9, w / 2, h / 2);
+    // An orbit round the table: by default seated at the near long side, eyes about 2 ft above the table.
+    const target: V3 = [0, 2, -2];
+    const cp = Math.cos(orbit.pitch);
+    const pos: V3 = add(target, mul([Math.sin(orbit.yaw) * cp, -Math.cos(orbit.yaw) * cp, Math.sin(orbit.pitch)], orbit.dist));
+    cam = lookAt(pos, target, w * 0.9, w / 2, h / 2);
     const tq = [world({ x: 0, y: 0 }), world({ x: TW, y: 0 }), world({ x: TW, y: TH }), world({ x: 0, y: TH })].map((p) =>
       see(cam as Cam, p),
     ) as Quad;
@@ -246,93 +254,95 @@ export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; map
     top.style.transform = css(multiply(C, [1 / TEX_PX, 0, 0, 0, 1 / TEX_PX, 0, 0, 0, 1]));
     // The projector's light reaches only the table top (beyond it, it falls on the floor, far below).
     beam.style.clipPath = `polygon(${tq.map((p) => `${p.x}px ${p.y}px`).join(",")})`;
-    drawSolids(tq);
+    drawSolids();
   }
 
-  /** The table's edge and legs, and the projector on the ceiling, as flat-shaded solids. */
-  function drawSolids(tq: Quad): void {
+  /** The table's edge and legs as flat-shaded boxes, faces turned away from the eye left out, far ones first. */
+  function drawSolids(): void {
     if (!cam) return;
     const c = cam;
-    const poly = (pts: V3[], fill: string, extra = "") =>
-      `<polygon points="${pts
+    const pts = (ps: V3[]) =>
+      ps
         .map((p) => see(c, p))
         .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-        .join(" ")}" fill="${fill}" ${extra}/>`;
+        .join(" ");
+    const light = unit([0.3, -0.5, 1]);
+    const shade = (rgb: [number, number, number], n: V3) => {
+      const k = 0.45 + 0.55 * Math.max(0, dot(n, light));
+      return `rgb(${rgb.map((v) => Math.round(v * k)).join(",")})`;
+    };
+    /** The visible sides (not top or bottom) of an axis-aligned box, as SVG. */
+    const box = (lo: V3, hi: V3, rgb: [number, number, number]): { depth: number; svg: string } => {
+      const [x0, y0, z0] = lo;
+      const [x1, y1, z1] = hi;
+      const faces: { n: V3; q: V3[] }[] = [
+        {
+          n: [0, -1, 0],
+          q: [
+            [x0, y0, z1],
+            [x1, y0, z1],
+            [x1, y0, z0],
+            [x0, y0, z0],
+          ],
+        },
+        {
+          n: [0, 1, 0],
+          q: [
+            [x1, y1, z1],
+            [x0, y1, z1],
+            [x0, y1, z0],
+            [x1, y1, z0],
+          ],
+        },
+        {
+          n: [-1, 0, 0],
+          q: [
+            [x0, y1, z1],
+            [x0, y0, z1],
+            [x0, y0, z0],
+            [x0, y1, z0],
+          ],
+        },
+        {
+          n: [1, 0, 0],
+          q: [
+            [x1, y0, z1],
+            [x1, y1, z1],
+            [x1, y1, z0],
+            [x1, y0, z0],
+          ],
+        },
+      ];
+      const centre: V3 = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
+      const svg = faces
+        .filter((f) => dot(f.n, sub(c.pos, f.q[0] as V3)) > 0)
+        .map((f) => `<polygon points="${pts(f.q)}" fill="${shade(rgb, f.n)}"/>`)
+        .join("");
+      return { depth: dot(sub(centre, c.pos), c.fwd), svg };
+    };
     const T = 1.6;
     const hx = TW / 2;
     const hy = TH / 2;
     const LEG = 2.6;
-    const legs = [
-      [-hx + 2, hy - 2],
-      [hx - 2 - LEG, hy - 2],
-      [-hx + 2, -hy + 2 + LEG],
-      [hx - 2 - LEG, -hy + 2 + LEG],
-    ];
-    let s = "";
-    // Shadow on the floor.
     const floorZ = -29;
-    s += poly(
-      [
-        [-hx - 3, -hy - 3, floorZ],
-        [hx + 3, -hy - 3, floorZ],
-        [hx + 3, hy + 3, floorZ],
-        [-hx - 3, hy + 3, floorZ],
-      ],
-      "rgba(0,0,0,0.45)",
-      'filter="url(#soft)"',
-    );
-    for (const [lx, ly] of legs) {
-      const x = lx as number;
-      const y = ly as number;
-      s += poly(
-        [
-          [x, y - LEG, -T],
-          [x + LEG, y - LEG, -T],
-          [x + LEG, y - LEG, floorZ],
-          [x, y - LEG, floorZ],
-        ],
-        "#3a2414",
-      );
-      s += poly(
-        [
-          [x + LEG, y - LEG, -T],
-          [x + LEG, y, -T],
-          [x + LEG, y, floorZ],
-          [x + LEG, y - LEG, floorZ],
-        ],
-        "#2a190c",
-      );
-    }
-    // The near edge and the two ends of the table top.
-    s += poly(
-      [
-        [-hx, -hy, 0],
-        [hx, -hy, 0],
-        [hx, -hy, -T],
-        [-hx, -hy, -T],
-      ],
-      "#5a3a1e",
-    );
-    s += poly(
-      [
-        [hx, -hy, 0],
-        [hx, hy, 0],
-        [hx, hy, -T],
-        [hx, -hy, -T],
-      ],
-      "#40280f",
-    );
-    s += poly(
-      [
-        [-hx, hy, 0],
-        [-hx, -hy, 0],
-        [-hx, -hy, -T],
-        [-hx, hy, -T],
-      ],
-      "#40280f",
-    );
+    let s = `<polygon points="${pts([
+      [-hx - 3, -hy - 3, floorZ],
+      [hx + 3, -hy - 3, floorZ],
+      [hx + 3, hy + 3, floorZ],
+      [-hx - 3, hy + 3, floorZ],
+    ])}" fill="rgba(0,0,0,0.45)" filter="url(#soft)"/>`;
+    const legs = [
+      [-hx + 2, -hy + 2],
+      [hx - 2 - LEG, -hy + 2],
+      [-hx + 2, hy - 2 - LEG],
+      [hx - 2 - LEG, hy - 2 - LEG],
+    ].map(([x, y]) => box([x as number, y as number, floorZ], [(x as number) + LEG, (y as number) + LEG, -T], [92, 58, 30]));
+    s += legs
+      .sort((a, b) => b.depth - a.depth)
+      .map((l) => l.svg)
+      .join("");
+    s += box([-hx, -hy, -T], [hx, hy, 0], [120, 78, 40]).svg;
     under.innerHTML = `<defs><filter id="soft"><feGaussianBlur stdDeviation="14"/></filter></defs>${s}`;
-    void tq;
     drawProjector();
   }
 
@@ -488,6 +498,60 @@ export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; map
     });
   };
   $("cal-close").onclick = () => dialog.close();
+
+  // Look round the table: drag the scene to turn and tilt, scroll or pinch to come closer or go back.
+  const pointers = new Map<number, Point>();
+  let pinch = 0;
+  const relayout = () => {
+    layout();
+    draw();
+  };
+  stage.addEventListener("pointerdown", (e) => {
+    if ((e.target as HTMLElement).classList.contains("handle")) return;
+    stage.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()] as [Point, Point];
+      pinch = Math.hypot(a.x - b.x, a.y - b.y);
+    }
+    stage.classList.add("turning");
+  });
+  stage.addEventListener("pointermove", (e) => {
+    const was = pointers.get(e.pointerId);
+    if (!was) return;
+    const now = { x: e.clientX, y: e.clientY };
+    pointers.set(e.pointerId, now);
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()] as [Point, Point];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch > 0) orbit.dist = clampDist(orbit.dist * (pinch / d));
+      pinch = d;
+    } else {
+      orbit.yaw -= (now.x - was.x) * 0.006;
+      orbit.pitch = Math.min(1.45, Math.max(0.17, orbit.pitch + (now.y - was.y) * 0.005));
+    }
+    relayout();
+  });
+  const release = (e: PointerEvent) => {
+    pointers.delete(e.pointerId);
+    pinch = 0;
+    if (pointers.size === 0) stage.classList.remove("turning");
+  };
+  stage.addEventListener("pointerup", release);
+  stage.addEventListener("pointercancel", release);
+  stage.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      orbit.dist = clampDist(orbit.dist * Math.exp(e.deltaY * 0.0012));
+      relayout();
+    },
+    { passive: false },
+  );
+  $("cal-view").onclick = () => {
+    Object.assign(orbit, SEAT);
+    relayout();
+  };
   new ResizeObserver(() => {
     if (!dialog.open) return;
     layout();
