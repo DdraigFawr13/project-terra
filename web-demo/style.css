@@ -571,3 +571,9 @@ canvas#map {
   gap: 8px 12px;
   margin-top: 8px;
 }
+.projector {
+  cursor: grab;
+}
+.projector.turning {
+  cursor: grabbing;
+}
