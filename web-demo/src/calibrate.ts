@@ -1,8 +1,10 @@
-// The calibration demo: Terra's corner-pin warp (src/core/calibration.ts, D-004) on a pretend table. Yellow tape marks
-// a 24 × 16 inch rectangle where a crooked projector happens to land it; the DM drags four corners onto the tape, and
-// the projected image is warped so each square is 1 inch on the table.
+// The calibration demo: Terra's corner-pin warp (src/core/calibration.ts, D-004) in a 3D scene. A ceiling projector,
+// mounted a little crooked, throws its picture onto a table where a 24 × 16 inch rectangle is taped on the mat. The DM
+// drags the four corners of the projected rectangle onto the tape; the picture is then warped so each square is 1 inch
+// on the table. The table, projector and seat are real geometry: the projector's picture lands on the table through
+// one homography and the table reaches the eye through another, so what you see is what the table would show.
 import { moveCorner, tableToScreen, type Calibration } from "../../src/core/calibration.ts";
-import { cssMatrix3d, multiply, type Matrix, type Point, type Quad } from "../../src/core/homography.ts";
+import { apply, cssMatrix3d, invert, multiply, rectToQuad, type Matrix, type Point, type Quad } from "../../src/core/homography.ts";
 
 export const TAPE_IN = { width: 24, height: 16 };
 /** Where the taped rectangle sits on the map, in inches: the map's top-left corner is at (-6, -4) in tape inches. */
@@ -12,44 +14,148 @@ export type CalMessage = { type: "cal"; cal: Calibration | null; ppi: number };
 
 /** The CSS transform that draws a canvas of the map (at `ppi` pixels per inch) onto a surface with this calibration. */
 export function warpCss(cal: Calibration, surface: { width: number; height: number }, ppi: number): string {
-  const layerToTable: Matrix = [1 / ppi, 0, MAP_OFFSET_IN.x, 0, 1 / ppi, MAP_OFFSET_IN.y, 0, 0, 1];
-  const m = multiply(tableToScreen(cal, { ...surface, scale: 1 }), layerToTable);
-  return `matrix3d(${cssMatrix3d(m).join(",")})`;
+  return css(mapToSurface(cal, surface, ppi));
 }
 
-const square = (): Calibration => ({
-  widthIn: TAPE_IN.width,
-  heightIn: TAPE_IN.height,
-  corners: [
-    { x: 0.3, y: 0.28 },
-    { x: 0.7, y: 0.28 },
-    { x: 0.7, y: 0.72 },
-    { x: 0.3, y: 0.72 },
-  ],
-});
+function mapToSurface(cal: Calibration, surface: { width: number; height: number }, ppi: number): Matrix {
+  const layerToTable: Matrix = [1 / ppi, 0, MAP_OFFSET_IN.x, 0, 1 / ppi, MAP_OFFSET_IN.y, 0, 0, 1];
+  return multiply(tableToScreen(cal, { ...surface, scale: 1 }), layerToTable);
+}
 
-/** A tape outline as a crooked projector would see it: off centre, keystoned and turned a little. */
-function crookedTape(prev?: Quad): Quad {
+const css = (m: Matrix) => `matrix3d(${cssMatrix3d(m).join(",")})`;
+
+// ---- a little 3D: world in inches, z up, the table top at z = 0, the DM's seat on the -y side ----
+type V3 = [number, number, number];
+const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const mul = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
+const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (a: V3): V3 => mul(a, 1 / Math.hypot(...a));
+
+type Cam = { pos: V3; right: V3; up: V3; fwd: V3; f: number; cx: number; cy: number };
+function lookAt(pos: V3, target: V3, f: number, cx: number, cy: number): Cam {
+  const fwd = unit(sub(target, pos));
+  const right = unit(cross(fwd, [0, 0, 1]));
+  return { pos, fwd, right, up: cross(right, fwd), f, cx, cy };
+}
+function see(c: Cam, p: V3): Point {
+  const d = sub(p, c.pos);
+  const z = dot(d, c.fwd);
+  return { x: c.cx + (c.f * dot(d, c.right)) / z, y: c.cy - (c.f * dot(d, c.up)) / z };
+}
+
+/** The table, in inches: its top is TW × TH; table coordinates run from its far-left corner, y towards the DM. */
+const TW = 48;
+const TH = 30;
+const MAT = { x: 4, y: 2.5, w: 40, h: 25 };
+const TAPE_AT = { x: (TW - TAPE_IN.width) / 2, y: (TH - TAPE_IN.height) / 2 };
+const tapeCorners: Point[] = [
+  { x: TAPE_AT.x, y: TAPE_AT.y },
+  { x: TAPE_AT.x + TAPE_IN.width, y: TAPE_AT.y },
+  { x: TAPE_AT.x + TAPE_IN.width, y: TAPE_AT.y + TAPE_IN.height },
+  { x: TAPE_AT.x, y: TAPE_AT.y + TAPE_IN.height },
+];
+const world = (t: Point, z = 0): V3 => [t.x - TW / 2, TH / 2 - t.y, z];
+
+/** The projector's own picture, in its pixels. */
+const PW = 1280;
+const PH = 720;
+const PROJ_H = 46;
+
+type Projector = { pos: V3; right: V3; up: V3; fwd: V3; f: number };
+function rot(v: V3, axis: V3, a: number): V3 {
+  // Rodrigues' rotation.
+  const k = unit(axis);
+  return add(add(mul(v, Math.cos(a)), mul(cross(k, v), Math.sin(a))), mul(k, dot(k, v) * (1 - Math.cos(a))));
+}
+function projector(yaw: number, pitch: number, roll: number, dx: number, dy: number): Projector {
+  let fwd: V3 = [0, 0, -1];
+  let right: V3 = [1, 0, 0];
+  let up: V3 = [0, 1, 0];
+  const turn = (axis: V3, a: number) => {
+    fwd = rot(fwd, axis, a);
+    right = rot(right, axis, a);
+    up = rot(up, axis, a);
+  };
+  turn([1, 0, 0], pitch);
+  turn([0, 1, 0], roll);
+  turn([0, 0, 1], yaw);
+  // About 41 inches wide at the table: a short-throw projector hung this high.
+  return { pos: [dx, dy, PROJ_H], fwd, right, up, f: (PW * PROJ_H) / 41 };
+}
+/** Where a projector pixel lands on the table (table coordinates). */
+function land(p: Projector, u: number, v: number): Point {
+  const d = add(add(p.fwd, mul(p.right, (u - PW / 2) / p.f)), mul(p.up, -(v - PH / 2) / p.f));
+  const t = -p.pos[2] / d[2];
+  const w = add(p.pos, mul(d, t));
+  return { x: w[0] + TW / 2, y: TH / 2 - w[1] };
+}
+/** Projector pixels → table inches. */
+const projToTable = (p: Projector): Matrix => rectToQuad(PW, PH, [land(p, 0, 0), land(p, PW, 0), land(p, PW, PH), land(p, 0, PH)] as Quad);
+
+function randomProjector(): Projector {
   for (;;) {
-    const j = (s: number) => (Math.random() - 0.5) * s;
-    const cx = 0.5 + j(0.12);
-    const cy = 0.5 + j(0.1);
-    const w = 0.45 + j(0.08);
-    const h = 0.3 + j(0.06);
-    const key = j(0.12);
-    const turn = j(0.25);
-    const raw: Point[] = [
-      { x: -w - key, y: -h },
-      { x: w + key, y: -h },
-      { x: w - key, y: h },
-      { x: -w + key, y: h },
-    ];
-    const q = raw.map((p) => ({
-      x: cx + (p.x * Math.cos(turn) - p.y * Math.sin(turn)) * (9 / 16) + j(0.03),
-      y: cy + (p.x * Math.sin(turn) + p.y * Math.cos(turn)) + j(0.03),
-    })) as Quad;
-    if (q.every((p) => p.x > 0.06 && p.x < 0.94 && p.y > 0.06 && p.y < 0.94) && q !== prev) return q;
+    const j = (s: number) => (Math.random() - 0.5) * 2 * s;
+    const deg = Math.PI / 180;
+    const p = projector(j(9) * deg, j(13) * deg, j(10) * deg, j(3.5), j(2.5));
+    // The tape must sit well inside the picture, as it would after setting the projector up roughly.
+    const inv = invert(projToTable(p));
+    const ok = tapeCorners.every((c) => {
+      const q = apply(inv, c);
+      return q.x > PW * 0.12 && q.x < PW * 0.88 && q.y > PH * 0.12 && q.y < PH * 0.88;
+    });
+    if (ok) return p;
   }
+}
+
+/** The mat on the table: wood round a grey vinyl mat, and the yellow masking tape. */
+function tableTexture(px: number): HTMLCanvasElement {
+  const c = Object.assign(document.createElement("canvas"), { width: TW * px, height: TH * px });
+  const g = c.getContext("2d") as CanvasRenderingContext2D;
+  // Planks running across the table, with grain.
+  const plank = 6;
+  for (let i = 0; i * plank < TH; i++) {
+    const tone = 70 + ((i * 37) % 17);
+    g.fillStyle = `rgb(${tone + 38},${tone + 10},${tone - 25})`;
+    g.fillRect(0, i * plank * px, c.width, plank * px);
+    for (let k = 0; k < 40; k++) {
+      const y = (i * plank + Math.random() * plank) * px;
+      g.strokeStyle = `rgba(40,20,5,${0.06 + Math.random() * 0.1})`;
+      g.lineWidth = 0.5 + Math.random() * 1.5;
+      g.beginPath();
+      g.moveTo(0, y);
+      for (let x = 0; x <= c.width; x += 24) g.lineTo(x, y + Math.sin(x / 90 + k) * 2.5);
+      g.stroke();
+    }
+    g.fillStyle = "rgba(20,10,0,0.55)";
+    g.fillRect(0, i * plank * px - 1, c.width, 2);
+  }
+  // The mat, a little worn.
+  g.fillStyle = "#8d8f95";
+  g.fillRect(MAT.x * px, MAT.y * px, MAT.w * px, MAT.h * px);
+  const img = g.getImageData(MAT.x * px, MAT.y * px, MAT.w * px, MAT.h * px);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const n = (Math.random() - 0.5) * 10;
+    img.data[i] = (img.data[i] as number) + n;
+    img.data[i + 1] = (img.data[i + 1] as number) + n;
+    img.data[i + 2] = (img.data[i + 2] as number) + n;
+  }
+  g.putImageData(img, MAT.x * px, MAT.y * px);
+  // Masking tape: strips a little wider than the line, overlapping at the corners.
+  const w = 0.75 * px;
+  const strip = (x: number, y: number, ww: number, hh: number) => {
+    g.fillStyle = "rgba(236,200,92,0.92)";
+    g.fillRect(x, y, ww, hh);
+    g.fillStyle = "rgba(255,255,255,0.12)";
+    g.fillRect(x, y, ww, Math.min(hh, 2));
+  };
+  const [x0, y0, x1, y1] = [TAPE_AT.x * px, TAPE_AT.y * px, (TAPE_AT.x + TAPE_IN.width) * px, (TAPE_AT.y + TAPE_IN.height) * px];
+  strip(x0 - w / 2 - 6, y0 - w / 2, x1 - x0 + w + 12, w);
+  strip(x0 - w / 2 - 4, y1 - w / 2, x1 - x0 + w + 9, w);
+  strip(x0 - w / 2, y0 - w / 2 - 5, w, y1 - y0 + w + 11);
+  strip(x1 - w / 2, y0 - w / 2 - 7, w, y1 - y0 + w + 12);
+  return c;
 }
 
 export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; mapPpi: number; onApply: (msg: CalMessage) => void }): {
@@ -58,15 +164,36 @@ export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; map
 } {
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const dialog = $<HTMLDialogElement>("cal");
-  const frame = $("projector");
-  const tapeSvg = $("tape") as unknown as SVGSVGElement;
+  const stage = $("projector");
+  const under = $("cal-under") as unknown as SVGSVGElement;
+  const over = $("cal-over") as unknown as SVGSVGElement;
+  const top = $("cal-top");
+  const beam = $("cal-beam");
+  const frame = $("cal-frame");
   const warp = $<HTMLCanvasElement>("warp");
-  const handles = [...frame.querySelectorAll<HTMLElement>(".handle")];
+  const handles = [...stage.querySelectorAll<HTMLElement>(".handle")];
   const status = $("cal-status");
-  const apply = $<HTMLInputElement>("cal-apply");
-  let cal = square();
-  let tape = crookedTape();
+  const apply_ = $<HTMLInputElement>("cal-apply");
+  const TEX_PX = 16;
+  const tex = tableTexture(TEX_PX);
+  top.appendChild(tex);
+
+  let proj = randomProjector();
+  let P = projToTable(proj);
+  // Before calibration: a square in the middle of the projector's picture, as Terra starts.
+  let cal: Calibration = {
+    widthIn: TAPE_IN.width,
+    heightIn: TAPE_IN.height,
+    corners: [
+      { x: 0.3, y: 0.26 },
+      { x: 0.7, y: 0.26 },
+      { x: 0.7, y: 0.74 },
+      { x: 0.3, y: 0.74 },
+    ],
+  };
   let content: "grid" | "map" = "grid";
+  let cam: Cam | null = null;
+  let C: Matrix = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
   // The test grid: 1 inch squares over the whole map area, 5 inch lines bolder, the tape rectangle outlined.
   const GRID_PPI = 16;
@@ -76,28 +203,23 @@ export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; map
   grid.height = mapIn.h * GRID_PPI;
   {
     const c = grid.getContext("2d") as CanvasRenderingContext2D;
-    c.fillStyle = "#0b1020";
+    c.fillStyle = "#000";
     c.fillRect(0, 0, grid.width, grid.height);
-    for (let i = 0; i <= mapIn.w; i++) {
-      c.strokeStyle = i % 5 === 1 ? "#60a5fa" : "#334155";
-      c.lineWidth = i % 5 === 1 ? 2 : 1;
+    for (let i = 0; i <= Math.max(mapIn.w, mapIn.h); i++) {
+      const bold = (i - 1) % 5 === 0;
+      c.strokeStyle = bold ? "#7cc4ff" : "#3b5b85";
+      c.lineWidth = bold ? 2 : 1;
       c.beginPath();
       c.moveTo(i * GRID_PPI, 0);
       c.lineTo(i * GRID_PPI, grid.height);
-      c.stroke();
-    }
-    for (let i = 0; i <= mapIn.h; i++) {
-      c.strokeStyle = i % 5 === 1 ? "#60a5fa" : "#334155";
-      c.lineWidth = i % 5 === 1 ? 2 : 1;
-      c.beginPath();
       c.moveTo(0, i * GRID_PPI);
       c.lineTo(grid.width, i * GRID_PPI);
       c.stroke();
     }
-    c.strokeStyle = "#f8fafc";
+    c.strokeStyle = "#ffffff";
     c.lineWidth = 3;
     c.strokeRect(-MAP_OFFSET_IN.x * GRID_PPI, -MAP_OFFSET_IN.y * GRID_PPI, TAPE_IN.width * GRID_PPI, TAPE_IN.height * GRID_PPI);
-    c.fillStyle = "#f8fafc";
+    c.fillStyle = "#ffffff";
     c.font = `700 ${GRID_PPI * 1.4}px system-ui, sans-serif`;
     c.textAlign = "center";
     c.fillText("▲ TOP", (mapIn.w / 2) * GRID_PPI, (-MAP_OFFSET_IN.y + 2) * GRID_PPI);
@@ -108,45 +230,205 @@ export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; map
     c.stroke();
   }
 
-  const size = () => ({ width: frame.clientWidth, height: frame.clientHeight });
-  const px = (p: Point) => ({ x: p.x * size().width, y: p.y * size().height });
-  const off = () => cal.corners.map((p, i) => Math.hypot(px(p).x - px(tape[i] as Point).x, px(p).y - px(tape[i] as Point).y));
+  /** Where each calibration corner lands on the table, in table inches. */
+  const landed = () => cal.corners.map((p) => apply(P, { x: p.x * PW, y: p.y * PH }));
+  const off = () => landed().map((p, i) => Math.hypot(p.x - (tapeCorners[i] as Point).x, p.y - (tapeCorners[i] as Point).y));
+
+  function layout(): void {
+    const w = stage.clientWidth;
+    const h = stage.clientHeight;
+    // Seated at the near long side, eyes about 2 ft above the table and 2 ft back from its edge.
+    cam = lookAt([0, -TH / 2 - 28, 27], [0, 2, -2], w * 0.9, w / 2, h / 2);
+    const tq = [world({ x: 0, y: 0 }), world({ x: TW, y: 0 }), world({ x: TW, y: TH }), world({ x: 0, y: TH })].map((p) =>
+      see(cam as Cam, p),
+    ) as Quad;
+    C = rectToQuad(TW, TH, tq);
+    top.style.transform = css(multiply(C, [1 / TEX_PX, 0, 0, 0, 1 / TEX_PX, 0, 0, 0, 1]));
+    // The projector's light reaches only the table top (beyond it, it falls on the floor, far below).
+    beam.style.clipPath = `polygon(${tq.map((p) => `${p.x}px ${p.y}px`).join(",")})`;
+    drawSolids(tq);
+  }
+
+  /** The table's edge and legs, and the projector on the ceiling, as flat-shaded solids. */
+  function drawSolids(tq: Quad): void {
+    if (!cam) return;
+    const c = cam;
+    const poly = (pts: V3[], fill: string, extra = "") =>
+      `<polygon points="${pts
+        .map((p) => see(c, p))
+        .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+        .join(" ")}" fill="${fill}" ${extra}/>`;
+    const T = 1.6;
+    const hx = TW / 2;
+    const hy = TH / 2;
+    const LEG = 2.6;
+    const legs = [
+      [-hx + 2, hy - 2],
+      [hx - 2 - LEG, hy - 2],
+      [-hx + 2, -hy + 2 + LEG],
+      [hx - 2 - LEG, -hy + 2 + LEG],
+    ];
+    let s = "";
+    // Shadow on the floor.
+    const floorZ = -29;
+    s += poly(
+      [
+        [-hx - 3, -hy - 3, floorZ],
+        [hx + 3, -hy - 3, floorZ],
+        [hx + 3, hy + 3, floorZ],
+        [-hx - 3, hy + 3, floorZ],
+      ],
+      "rgba(0,0,0,0.45)",
+      'filter="url(#soft)"',
+    );
+    for (const [lx, ly] of legs) {
+      const x = lx as number;
+      const y = ly as number;
+      s += poly(
+        [
+          [x, y - LEG, -T],
+          [x + LEG, y - LEG, -T],
+          [x + LEG, y - LEG, floorZ],
+          [x, y - LEG, floorZ],
+        ],
+        "#3a2414",
+      );
+      s += poly(
+        [
+          [x + LEG, y - LEG, -T],
+          [x + LEG, y, -T],
+          [x + LEG, y, floorZ],
+          [x + LEG, y - LEG, floorZ],
+        ],
+        "#2a190c",
+      );
+    }
+    // The near edge and the two ends of the table top.
+    s += poly(
+      [
+        [-hx, -hy, 0],
+        [hx, -hy, 0],
+        [hx, -hy, -T],
+        [-hx, -hy, -T],
+      ],
+      "#5a3a1e",
+    );
+    s += poly(
+      [
+        [hx, -hy, 0],
+        [hx, hy, 0],
+        [hx, hy, -T],
+        [hx, -hy, -T],
+      ],
+      "#40280f",
+    );
+    s += poly(
+      [
+        [-hx, hy, 0],
+        [-hx, -hy, 0],
+        [-hx, -hy, -T],
+        [-hx, hy, -T],
+      ],
+      "#40280f",
+    );
+    under.innerHTML = `<defs><filter id="soft"><feGaussianBlur stdDeviation="14"/></filter></defs>${s}`;
+    void tq;
+    drawProjector();
+  }
+
+  /** The projector: a box on the ceiling, its lens, and a faint cone of light to the corners of its picture. */
+  function drawProjector(): void {
+    if (!cam) return;
+    const c = cam;
+    const p = proj;
+    const pt = (a: number, b: number, d: number): V3 => add(add(add(p.pos, mul(p.right, a)), mul(p.up, b)), mul(p.fwd, d));
+    const box: V3[] = [];
+    for (const d of [-4, 0])
+      for (const [a, b] of [
+        [-6, -4.5],
+        [6, -4.5],
+        [6, 4.5],
+        [-6, 4.5],
+      ] as const)
+        box.push(pt(a, b, d));
+    const faces = [
+      [0, 1, 2, 3],
+      [4, 5, 6, 7],
+      [0, 1, 5, 4],
+      [1, 2, 6, 5],
+      [2, 3, 7, 6],
+      [3, 0, 4, 7],
+    ];
+    const shades = ["#2b2f36", "#4b515c", "#3b414b", "#353a43", "#454b55", "#30353d"];
+    const depth = (f: number[]) => f.reduce((sum, i) => sum + dot(sub(box[i] as V3, c.pos), c.fwd), 0) / f.length;
+    const order = faces.map((f, i) => ({ f, i })).sort((a, b) => depth(b.f) - depth(a.f));
+    const lens = pt(0, -1.8, 0.05);
+    const corners = [land(p, 0, 0), land(p, PW, 0), land(p, PW, PH), land(p, 0, PH)].map((q) => world(q));
+    const l = see(c, lens);
+    let s = corners
+      .map((w) => see(c, w))
+      .map((q) => `<line x1="${l.x}" y1="${l.y}" x2="${q.x}" y2="${q.y}" stroke="rgba(190,215,255,0.12)" stroke-width="1"/>`)
+      .join("");
+    const cone = [0, 1, 2, 3].map((i) => {
+      const a = see(c, corners[i] as V3);
+      const b = see(c, corners[(i + 1) % 4] as V3);
+      return `<polygon points="${l.x},${l.y} ${a.x},${a.y} ${b.x},${b.y}" fill="rgba(180,205,255,0.025)"/>`;
+    });
+    s = cone.join("") + s;
+    for (const { f, i } of order)
+      s += `<polygon points="${f
+        .map((k) => see(c, box[k] as V3))
+        .map((q) => `${q.x},${q.y}`)
+        .join(" ")}" fill="${shades[i]}" stroke="#15181d" stroke-width="1"/>`;
+    s += `<circle cx="${l.x}" cy="${l.y}" r="6" fill="#cfe3ff" opacity="0.9"/><circle cx="${l.x}" cy="${l.y}" r="14" fill="rgba(200,225,255,0.25)"/>`;
+    over.innerHTML = s;
+  }
 
   function draw(): void {
-    const s = size();
-    if (!s.width) return;
+    const w = stage.clientWidth;
+    if (!w || !cam) return;
+    under.setAttribute("viewBox", `0 0 ${w} ${stage.clientHeight}`);
+    over.setAttribute("viewBox", `0 0 ${w} ${stage.clientHeight}`);
     const src = content === "grid" ? grid : opts.mapCanvas();
     const ppi = content === "grid" ? GRID_PPI : opts.mapPpi;
     if (warp.width !== src.width || warp.height !== src.height) Object.assign(warp, { width: src.width, height: src.height });
     (warp.getContext("2d") as CanvasRenderingContext2D).drawImage(src, 0, 0);
-    warp.style.transform = warpCss(cal, s, ppi);
-    tapeSvg.setAttribute("viewBox", `0 0 ${s.width} ${s.height}`);
-    const pts = tape.map(px);
-    tapeSvg.innerHTML = `<polygon points="${pts.map((p) => `${p.x},${p.y}`).join(" ")}" fill="none" stroke="#facc15" stroke-width="7" stroke-linejoin="miter" opacity="0.85"/>`;
+    // The projector's picture: Terra's warp inside it; the picture lands on the table (P) and the table reaches the eye (C).
+    frame.style.transform = css(multiply(C, P));
+    warp.style.transform = warpCss(cal, { width: PW, height: PH }, ppi);
     const d = off();
-    handles.forEach((h, i) => {
-      const p = px(cal.corners[i] as Point);
-      h.style.left = `${p.x}px`;
-      h.style.top = `${p.y}px`;
-      h.classList.toggle("ok", (d[i] as number) < 8);
+    landed().forEach((t, i) => {
+      const q = apply(C, t);
+      const h = handles[i] as HTMLElement;
+      h.style.left = `${q.x}px`;
+      h.style.top = `${q.y}px`;
+      h.classList.toggle("ok", (d[i] as number) < 0.25);
     });
-    const ok = d.every((v) => v < 8);
+    const ok = d.every((v) => v < 0.25);
     status.textContent = ok
-      ? "Lined up: every square is now 1 inch on the table."
-      : `Corners off the tape by up to ${Math.round(Math.max(...d))} px`;
+      ? "✓ Lined up: every square is 1 inch on the table"
+      : `Corners off the tape by up to ${Math.max(...d).toFixed(1)} in`;
     status.classList.toggle("ok", ok);
   }
 
   function send(): void {
-    opts.onApply({ type: "cal", cal: apply.checked ? cal : null, ppi: opts.mapPpi });
+    opts.onApply({ type: "cal", cal: apply_.checked ? cal : null, ppi: opts.mapPpi });
   }
 
+  // Drag a corner: from the screen to the table (C⁻¹), then to the projector's picture (P⁻¹).
   handles.forEach((h, i) => {
     h.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
       h.setPointerCapture(e.pointerId);
+      const r0 = stage.getBoundingClientRect();
+      const start = { x: parseFloat(h.style.left), y: parseFloat(h.style.top) };
+      const grab = { x: e.clientX - r0.left - start.x, y: e.clientY - r0.top - start.y };
       const move = (ev: PointerEvent) => {
-        const r = frame.getBoundingClientRect();
-        cal = moveCorner(cal, i, { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height });
+        const r = stage.getBoundingClientRect();
+        const s = { x: ev.clientX - r.left - grab.x, y: ev.clientY - r.top - grab.y };
+        const onTable = apply(invert(C), s);
+        const px = apply(invert(P), onTable);
+        cal = moveCorner(cal, i, { x: px.x / PW, y: px.y / PH });
         draw();
         send();
       };
@@ -170,18 +452,26 @@ export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; map
   $("cal-grid").onclick = () => setContent("grid");
   $("cal-map").onclick = () => setContent("map");
   $("cal-crooked").onclick = () => {
-    tape = crookedTape(tape);
+    // Someone knocked the projector: the corners stay where they were in its picture, so they land somewhere new.
+    proj = randomProjector();
+    P = projToTable(proj);
+    drawProjector();
     draw();
   };
   $("cal-snap").onclick = () => {
     const start = cal.corners.map((p) => ({ ...p }));
+    const inv = invert(P);
+    const goal = tapeCorners.map((t) => {
+      const q = apply(inv, t);
+      return { x: q.x / PW, y: q.y / PH };
+    });
     const t0 = performance.now();
     const step = (now: number) => {
-      const k = Math.min(1, (now - t0) / 500);
+      const k = Math.min(1, (now - t0) / 600);
       const e = 1 - (1 - k) ** 3;
       cal = {
         ...cal,
-        corners: start.map((p, i) => ({ x: p.x + ((tape[i] as Point).x - p.x) * e, y: p.y + ((tape[i] as Point).y - p.y) * e })) as Quad,
+        corners: start.map((p, i) => ({ x: p.x + ((goal[i] as Point).x - p.x) * e, y: p.y + ((goal[i] as Point).y - p.y) * e })) as Quad,
       };
       draw();
       send();
@@ -189,13 +479,20 @@ export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; map
     };
     requestAnimationFrame(step);
   };
-  apply.onchange = send;
+  apply_.onchange = send;
   $("open-cal").onclick = () => {
     dialog.showModal();
-    requestAnimationFrame(draw);
+    requestAnimationFrame(() => {
+      layout();
+      draw();
+    });
   };
   $("cal-close").onclick = () => dialog.close();
-  window.addEventListener("resize", () => dialog.open && draw());
+  new ResizeObserver(() => {
+    if (!dialog.open) return;
+    layout();
+    draw();
+  }).observe(stage);
   return {
     refresh: () => {
       if (dialog.open && content === "map") draw();
