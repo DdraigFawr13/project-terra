@@ -740,3 +740,16 @@ canvas#map {
   backdrop-filter: blur(8px);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
 }
+.plain {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #000;
+}
+#plain-canvas {
+  /* The map is 36 × 24 in (3:2): as large as fits the window either way. */
+  width: min(100vw, 150vh);
+  height: auto;
+  display: block;
+}

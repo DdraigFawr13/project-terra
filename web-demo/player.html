@@ -9,12 +9,15 @@
   <body class="player">
     <div id="scene" class="scene"></div>
     <!-- What the projector itself puts out: Terra's warped picture in the projector's 1280 × 720 frame. -->
+    <!-- The players' picture as it is: straight, fitted to the window, no table and no warp. -->
+    <div id="plain" class="plain" hidden><canvas id="plain-canvas"></canvas></div>
     <div id="flat" class="flat" hidden>
       <div id="flat-frame" class="flat-frame"><canvas id="flat-canvas"></canvas></div>
     </div>
     <div class="pbar">
       <div class="seg" role="group" aria-label="View">
         <button id="v-table" class="on" title="The table as the players see it">🎲 3D table</button>
+        <button id="v-plain" title="Just the players' map, flat and straight">🗺 Flat map</button>
         <button id="v-proj" title="The picture the projector puts out, warped by the calibration">📽 Projector view</button>
       </div>
       <button id="p-recal">📐 Recalibrate</button>
