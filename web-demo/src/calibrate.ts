@@ -332,7 +332,7 @@ export function createTableScene(stage: HTMLElement): TableScene {
       ];
       const centre: V3 = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
       const svg = faces
-        .filter((f) => dot(f.n, sub(c.pos, f.q[0] as V3)) > 0)
+        .filter((f) => dot(f.n, sub(c.pos, f.q[0] as V3)) > 0 && f.q.every((v) => dot(sub(v, c.pos), c.fwd) > 2))
         .map((f) => `<polygon points="${pts(f.q)}" fill="${shade(rgb, f.n)}"/>`)
         .join("");
       return { depth: dot(sub(centre, c.pos), c.fwd), svg };
@@ -391,6 +391,12 @@ export function createTableScene(stage: HTMLElement): TableScene {
     const order = faces.map((f, i) => ({ f, i })).sort((a, b) => depth(b.f) - depth(a.f));
     const lens = pt(0, -1.8, 0.05);
     const corners = [land(p, 0, 0), land(p, PW, 0), land(p, PW, PH), land(p, 0, PH)].map((q) => world(q));
+    // A point behind the eye (or almost at it) has no place on the screen: drawn anyway it flips into a huge shape.
+    const ahead = (v: V3) => dot(sub(v, c.pos), c.fwd) > 2;
+    if (!ahead(lens) || !corners.every(ahead)) {
+      over.innerHTML = "";
+      return;
+    }
     const l = see(c, lens);
     let s = corners
       .map((w) => see(c, w))
@@ -402,11 +408,14 @@ export function createTableScene(stage: HTMLElement): TableScene {
       return `<polygon points="${l.x},${l.y} ${a.x},${a.y} ${b.x},${b.y}" fill="rgba(180,205,255,0.025)"/>`;
     });
     s = cone.join("") + s;
-    for (const { f, i } of order)
-      s += `<polygon points="${f
-        .map((k) => see(c, box[k] as V3))
-        .map((q) => `${q.x},${q.y}`)
-        .join(" ")}" fill="${shades[i]}" stroke="#15181d" stroke-width="1"/>`;
+    // The projector's body only while the eye is below it and the whole box is in front of the eye.
+    const showBox = c.pos[2] < p.pos[2] - 6 && box.every(ahead);
+    if (showBox)
+      for (const { f, i } of order)
+        s += `<polygon points="${f
+          .map((k) => see(c, box[k] as V3))
+          .map((q) => `${q.x},${q.y}`)
+          .join(" ")}" fill="${shades[i]}" stroke="#15181d" stroke-width="1"/>`;
     s += `<circle cx="${l.x}" cy="${l.y}" r="6" fill="#cfe3ff" opacity="0.9"/><circle cx="${l.x}" cy="${l.y}" r="14" fill="rgba(200,225,255,0.25)"/>`;
     over.innerHTML = s;
   }
