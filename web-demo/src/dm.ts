@@ -20,9 +20,9 @@ import {
   type Ping,
   type Trail,
 } from "./annotate.ts";
-import { setupCalibration, type CalMessage } from "./calibrate.ts";
 import { ICONS } from "./icons.ts";
-import { onFloor, PPI, Renderer, type FogMode, type World } from "./render.ts";
+import { floorAt } from "../../src/core/mapgen.ts";
+import { PPI, Renderer, type FogMode, type World } from "./render.ts";
 import { CARRY_FEET, MAP, startTokens, type Carry, type Token } from "./scene.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -36,6 +36,8 @@ Object.assign(view, { width: W, height: H });
 const vctx = view.getContext("2d") as CanvasRenderingContext2D;
 /** The scene as last computed (map, light, fog, tokens), for each view; marks are drawn over them every frame. */
 const dmScene = canvas(W, H);
+/** The players' picture at the screen's own resolution, for the DM's Players' view. */
+const playerHi = canvas(W, H);
 const playerScene = canvas(W, H);
 const playerFrame = canvas(W, H);
 const pctx = playerFrame.getContext("2d") as CanvasRenderingContext2D;
@@ -136,6 +138,7 @@ function frame(): void {
       last = renderer.update(world);
       renderer.drawPlayer(playerScene, world, last.seen);
       renderer.drawDm(dmScene, world, last.seen, { ...opts, selected }, last.sights);
+      if (mode === "players") renderer.drawPlayer(playerHi, world, last.seen);
       renderPanel();
     }
     // Old marks go: finished pings, faded lines, spent trails.
@@ -148,13 +151,14 @@ function frame(): void {
 
     pctx.drawImage(playerScene, 0, 0);
     drawMarks(pctx, false, now);
-    if (mode === "dm") {
-      vctx.drawImage(dmScene, 0, 0);
-      drawMarks(vctx, true, now);
-      drawCursor(vctx);
-    } else vctx.drawImage(playerFrame, 0, 0);
+    // The screen canvas is at the monitor's own pixel density; marks are drawn in map pixels, scaled to it.
+    const k = view.width / W;
+    vctx.setTransform(1, 0, 0, 1, 0, 0);
+    vctx.drawImage(mode === "dm" ? dmScene : playerHi, 0, 0);
+    vctx.setTransform(k, 0, 0, k, 0, 0);
+    drawMarks(vctx, mode === "dm", now);
+    if (mode === "dm") drawCursor(vctx);
     sendFrame();
-    calibration.refresh();
     const moving = pings.length > 0 || trails.length > 0 || marks.lines.some((l) => l.fadeAt !== null);
     if (moving) frame();
   });
@@ -223,7 +227,6 @@ window.addEventListener("message", (e) => {
   if ((e.data as { type?: string })?.type === "ready") {
     popup = e.source as Window;
     updatePopupState();
-    calibration.resend();
     frame();
   }
 });
@@ -251,7 +254,7 @@ function setMode(m: "dm" | "players"): void {
   mode = m;
   $("mode-dm").classList.toggle("on", m === "dm");
   $("mode-players").classList.toggle("on", m === "players");
-  frame();
+  dirty();
 }
 
 // ---- geometry helpers ----
@@ -457,6 +460,20 @@ view.addEventListener("pointermove", (e) => {
   }
 });
 
+/** Ease a token or disc into place over a few frames, as a mini settles into its square. */
+function glide(o: { at: Point }, to: Point, step: () => void): void {
+  const from = { ...o.at };
+  const t0 = performance.now();
+  const tick = (now: number) => {
+    const k = Math.min(1, (now - t0) / 140);
+    const e = 1 - (1 - k) ** 3;
+    o.at = { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e };
+    step();
+    if (k < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
 function endGesture(): void {
   const done = g;
   g = null;
@@ -487,16 +504,17 @@ function endGesture(): void {
     const t = world.tokens.find((x) => x.id === done.id);
     // Drop onto the square, as minis sit on a grid (Large tokens cover 2 × 2 squares, so their centre sits on a corner).
     if (t && done.moved) {
-      t.at = snapDisc(t.at, t.r);
-      if (!onFloor(world, t)) {
-        t.at = done.from;
+      const to = snapDisc(t.at, t.r);
+      if (floorAt(MAP.ground, to)) glide(t, to, dirty);
+      else {
+        glide(t, done.from, dirty);
         toast("That's solid rock, so the token went back.");
       }
     }
     dirty();
   } else if (done.kind === "marker") {
     const m = marks.markers.find((x) => x.id === done.id);
-    if (m && done.moved) m.at = snapDisc(m.at, m.r);
+    if (m && done.moved) glide(m, snapDisc(m.at, m.r), frame);
     frame();
   }
 }
@@ -609,14 +627,23 @@ window.addEventListener("keydown", (e) => {
 // ---- fit the map to the screen ----
 const stage = $("stage");
 function fit(): void {
+  let cssW: number;
   if (window.innerWidth <= 900) {
     view.style.width = "";
     view.style.height = "";
-    return;
+    cssW = view.clientWidth;
+  } else {
+    const s = Math.min(stage.clientWidth / W, stage.clientHeight / H);
+    cssW = Math.floor(W * s);
+    view.style.width = `${cssW}px`;
+    view.style.height = `${Math.floor(H * s)}px`;
   }
-  const s = Math.min(stage.clientWidth / W, stage.clientHeight / H);
-  view.style.width = `${Math.floor(W * s)}px`;
-  view.style.height = `${Math.floor(H * s)}px`;
+  // Draw at the monitor's real pixels (2 per CSS pixel on a high-density screen), so nothing is stretched.
+  const pxW = Math.max(W / 2, Math.min(2600, Math.round(cssW * (window.devicePixelRatio || 1))));
+  const pxH = Math.round((pxW * H) / W);
+  if (view.width === pxW && view.height === pxH) return;
+  for (const c of [view, dmScene, playerHi]) Object.assign(c, { width: pxW, height: pxH });
+  dirty();
 }
 new ResizeObserver(fit).observe(stage);
 window.addEventListener("resize", fit);
@@ -748,13 +775,13 @@ $("reset-all").onclick = () => {
   dirty();
 };
 
-const calibration = setupCalibration({
-  mapCanvas: () => playerFrame,
-  mapPpi: PPI,
-  onApply: (msg: CalMessage) => {
-    if (popup && !popup.closed) popup.postMessage(msg, location.origin);
-  },
-});
+$("open-cal").onclick = () => {
+  // Calibration lives in the player window, over its 3D table.
+  if (popup && !popup.closed) {
+    popup.postMessage({ type: "calibrate" }, location.origin);
+    popup.focus();
+  } else openPlayers();
+};
 
 let toastTimer = 0;
 function toast(text: string): void {

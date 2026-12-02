@@ -6,8 +6,9 @@ monsters, with:
 - dynamic lighting from torches, lanterns and carried lights, cut by walls, closed doors and pillars;
 - sight that follows the party's tokens, darkvision, and grey memory of what was seen;
 - Reveal and Cover brushes for fog by hand;
-- a player window that only ever receives a picture of what the party can see (as D-002);
-- a table calibration demo with Terra's corner-pin warp (`src/core/calibration.ts`, D-004).
+- a player window that only ever receives a picture of what the party can see (as D-002). It opens on table
+  calibration (Terra's corner-pin warp, `src/core/calibration.ts`, D-004) over a 3D table with a crooked ceiling
+  projector, then shows the game projected on that table; a toggle shows the projector's own output instead.
 
 It reuses Terra's pure core (`src/core/mapgen.ts`, `mapdraw.ts`, `light.ts`, `calibration.ts`, `homography.ts`); nothing in the
 Electron app depends on it.

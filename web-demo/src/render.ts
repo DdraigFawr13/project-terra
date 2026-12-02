@@ -9,6 +9,8 @@ import { ICONS, type IconName } from "./icons.ts";
 import { CARRY_FEET, type Token } from "./scene.ts";
 
 export const PPI = 40;
+/** The pencil drawing is made at this many times PPI, so it stays sharp when a large or high-density screen scales it up. */
+const HI = 2;
 
 type Canvas = HTMLCanvasElement;
 const canvas = (w: number, h: number): Canvas => Object.assign(document.createElement("canvas"), { width: w, height: h });
@@ -49,13 +51,13 @@ export class Renderer {
 
   constructor(map: GenMap) {
     // Terra's own pencil drawing of the generated map, without doors: they open and close, so they're drawn live.
-    const px = drawMap({ ...map, doors: [] }, PPI);
-    this.w = px.width;
-    this.h = px.height;
-    this.base = canvas(this.w, this.h);
+    const px = drawMap({ ...map, doors: [] }, PPI * HI);
+    this.w = px.width / HI;
+    this.h = px.height / HI;
+    this.base = canvas(px.width, px.height);
     ctx2d(this.base).putImageData(new ImageData(new Uint8ClampedArray(px.data), px.width, px.height), 0, 0);
     // Remembered areas: the same drawing in grey, darker.
-    this.memory = canvas(this.w, this.h);
+    this.memory = canvas(px.width, px.height);
     const g = new Uint8ClampedArray(px.data);
     for (let i = 0; i < g.length; i += 4) {
       const v = (0.3 * (g[i] as number) + 0.59 * (g[i + 1] as number) + 0.11 * (g[i + 2] as number)) * 0.38;
@@ -70,6 +72,59 @@ export class Renderer {
     this.grid = new Uint8Array(this.cols * this.rows);
     Object.assign(this.revealed, { width: this.cols, height: this.rows });
     this.resetFog();
+  }
+
+  /** Draw on `out` in working pixels (PPI per inch) whatever its real size: a scale, and smooth image scaling. */
+  private prep(out: Canvas): CanvasRenderingContext2D {
+    const c = ctx2d(out);
+    const k = out.width / this.w;
+    c.setTransform(k, 0, 0, k, 0, 0);
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = "low";
+    return c;
+  }
+
+  /** The pencil drawing (or its grey copy) scaled once to a given output size, so each frame draws it 1:1. */
+  private readonly fitted = new Map<string, Canvas>();
+  private art(which: "base" | "memory", out: Canvas): Canvas {
+    const key = `${which}:${out.width}x${out.height}`;
+    let c = this.fitted.get(key);
+    if (!c) {
+      const src = which === "base" ? this.base : this.memory;
+      // Halve in steps, then the last step to size: a clean, sharp downscale.
+      let cur: Canvas = src;
+      while (cur.width / 2 >= out.width) {
+        const half = canvas(Math.round(cur.width / 2), Math.round(cur.height / 2));
+        const hc = ctx2d(half);
+        hc.imageSmoothingQuality = "high";
+        hc.drawImage(cur, 0, 0, half.width, half.height);
+        cur = half;
+      }
+      c = canvas(out.width, out.height);
+      const cc = ctx2d(c);
+      cc.imageSmoothingQuality = "high";
+      cc.drawImage(cur, 0, 0, out.width, out.height);
+      if (this.fitted.size > 8) this.fitted.clear();
+      this.fitted.set(key, c);
+    }
+    return c;
+  }
+
+  /** Draw the map art 1:1 onto a context that `prep` has scaled. */
+  private drawArt(c: CanvasRenderingContext2D, which: "base" | "memory", out: Canvas): void {
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(this.art(which, out), 0, 0);
+    c.restore();
+  }
+
+  /** Scratch canvases the size of the output, for layers that must stay sharp. */
+  private readonly oa = canvas(1, 1);
+  private readonly ob = canvas(1, 1);
+  private scratch(out: Canvas): [CanvasRenderingContext2D, CanvasRenderingContext2D] {
+    for (const t of [this.oa, this.ob])
+      if (t.width !== out.width || t.height !== out.height) Object.assign(t, { width: out.width, height: out.height });
+    return [this.prep(this.oa), this.prep(this.ob)];
   }
 
   resetFog(): void {
@@ -289,9 +344,9 @@ export class Renderer {
     },
     sights: { token: Token; poly: Point[] }[],
   ): void {
-    const c = ctx2d(out);
+    const c = this.prep(out);
     c.globalCompositeOperation = "source-over";
-    c.drawImage(this.base, 0, 0);
+    this.drawArt(c, "base", out);
     if (opts.showLight) {
       const t = ctx2d(this.tmp);
       t.globalCompositeOperation = "source-over";
@@ -320,14 +375,16 @@ export class Renderer {
       // clear where they see now.
       const known = this.toAlpha(this.explored, 2.5, this.alphaKnown);
       const now = this.toAlpha(this.vis, 4, this.alphaNow);
-      const hid = ctx2d(this.tmp);
+      const [hid, mem] = this.scratch(out);
       hid.globalCompositeOperation = "source-over";
       hid.clearRect(0, 0, this.w, this.h);
-      hid.fillStyle = this.stripes(hid);
+      const stripes = this.stripes(hid);
+      // Keep the stripes the same size on screen whatever the scale.
+      if (typeof stripes !== "string") stripes.setTransform(new DOMMatrix().scale(this.w / out.width));
+      hid.fillStyle = stripes;
       hid.fillRect(0, 0, this.w, this.h);
       hid.globalCompositeOperation = "destination-out";
       hid.drawImage(known, 0, 0);
-      const mem = ctx2d(this.tmp2);
       mem.globalCompositeOperation = "source-over";
       mem.clearRect(0, 0, this.w, this.h);
       mem.fillStyle = "rgba(70,110,230,0.32)";
@@ -336,8 +393,8 @@ export class Renderer {
       mem.drawImage(now, 0, 0);
       mem.globalCompositeOperation = "destination-in";
       mem.drawImage(known, 0, 0);
-      c.drawImage(this.tmp, 0, 0);
-      c.drawImage(this.tmp2, 0, 0);
+      c.drawImage(this.oa, 0, 0, this.w, this.h);
+      c.drawImage(this.ob, 0, 0, this.w, this.h);
     }
     this.drawDoors(c, world.doors);
     this.drawLights(c, world);
@@ -365,35 +422,34 @@ export class Renderer {
   /** The players' picture: only what the party sees now, plus remembered ground in grey. No hidden data goes in. */
   drawPlayer(out: Canvas, world: World, seen: Set<string>): void {
     // Remembered: the grey drawing, as far as it has been seen.
-    const m = ctx2d(this.tmp);
+    const [m, v] = this.scratch(out);
     m.globalCompositeOperation = "source-over";
-    m.drawImage(this.memory, 0, 0);
+    this.drawArt(m, "memory", out);
     m.globalCompositeOperation = "multiply";
     m.drawImage(this.explored, 0, 0);
     // Seen now: the drawing in its light, doors and lights on it.
-    const v = ctx2d(this.tmp2);
     v.globalCompositeOperation = "source-over";
-    v.drawImage(this.base, 0, 0);
+    this.drawArt(v, "base", out);
     this.drawDoors(v, world.doors);
     this.drawLights(v, world);
     v.globalCompositeOperation = "multiply";
     v.drawImage(this.vis, 0, 0);
-    const c = ctx2d(out);
+    const c = this.prep(out);
     c.globalCompositeOperation = "source-over";
     c.fillStyle = "#000";
     c.fillRect(0, 0, this.w, this.h);
-    c.drawImage(this.tmp, 0, 0);
+    c.drawImage(this.oa, 0, 0, this.w, this.h);
     c.globalCompositeOperation = "lighten";
-    c.drawImage(this.tmp2, 0, 0);
+    c.drawImage(this.ob, 0, 0, this.w, this.h);
     c.globalCompositeOperation = "source-over";
     // The grid only where the ground is known.
-    const g = ctx2d(this.tmp);
+    const g = m;
     g.globalCompositeOperation = "source-over";
     g.clearRect(0, 0, this.w, this.h);
     drawGrid(g, this.w, this.h, 0.22);
     g.globalCompositeOperation = "destination-in";
     g.drawImage(this.toAlpha(this.explored, 2.5, this.alphaKnown), 0, 0);
-    c.drawImage(this.tmp, 0, 0);
+    c.drawImage(this.oa, 0, 0, this.w, this.h);
     for (const t of world.tokens) if (t.side === "party" || seen.has(t.id)) drawToken(c, t, { dm: false, seen: true, selected: false });
   }
 
