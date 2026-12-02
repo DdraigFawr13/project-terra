@@ -335,3 +335,202 @@ dialog#cal::backdrop {
 .k-hid {
   background: repeating-linear-gradient(135deg, #3a3d52 0 4px, #24263a 4px 8px);
 }
+/* ---- Fit the screen (desktop): header, then tools | map | panel filling the rest; only the panel scrolls. ---- */
+body {
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+main {
+  grid-template-columns: 76px minmax(0, 1fr) 300px;
+  gap: 12px;
+  padding: 12px;
+  min-height: 0;
+  align-items: stretch;
+}
+main > aside {
+  overflow-y: auto;
+  min-height: 0;
+  align-content: start;
+  padding-right: 2px;
+}
+.stage {
+  position: relative;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  background: #07080b;
+}
+canvas#map {
+  width: auto;
+  display: block;
+  border-radius: 6px;
+}
+.hint-bar {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  max-width: calc(100% - 20px);
+  background: rgba(15, 17, 21, 0.82);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text);
+  pointer-events: none;
+}
+/* ---- The tool column (as Terra's D-032): icon over a short name, options for the picked tool, Undo at the foot. ---- */
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 6px;
+}
+.tool-main,
+.tool-group {
+  display: grid;
+  gap: 4px;
+}
+.rail button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  min-height: 46px;
+  padding: 4px 0;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.1;
+  border-radius: 7px;
+}
+.rail button svg {
+  width: 20px;
+  height: 20px;
+}
+.rail button.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1a1203;
+}
+.rail kbd {
+  font:
+    600 9px/1 system-ui,
+    sans-serif;
+  opacity: 0.55;
+}
+.tool-sub {
+  display: grid;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.tool-sub .tool-group ~ .tool-group {
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+}
+.tool-sub button {
+  min-height: 34px;
+}
+.tool-sub button svg {
+  width: 16px;
+  height: 16px;
+}
+.tool-group.swatches {
+  grid-template-columns: 1fr 1fr;
+}
+.swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid #fff6;
+}
+.sz {
+  display: block;
+  border-radius: 50%;
+  background: currentColor;
+}
+.sz.s1 {
+  width: 6px;
+  height: 6px;
+}
+.sz.s2 {
+  width: 10px;
+  height: 10px;
+}
+.sz.s4 {
+  width: 15px;
+  height: 15px;
+}
+.rail .undo {
+  margin-top: auto;
+}
+/* ---- Narrow screens (phones): the page scrolls; tools become a row above the map. ---- */
+@media (max-width: 900px) {
+  body {
+    height: auto;
+    display: block;
+    overflow: auto;
+  }
+  main {
+    grid-template-columns: 1fr;
+    padding: 8px;
+  }
+  .rail {
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .tool-main,
+  .tool-sub,
+  .tool-group {
+    display: flex;
+    flex-direction: row;
+    gap: 4px;
+  }
+  .tool-sub {
+    padding: 0 0 0 6px;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+  .tool-sub .tool-group ~ .tool-group {
+    padding: 0 0 0 6px;
+    border-top: 0;
+    border-left: 1px dashed var(--line);
+  }
+  .rail button {
+    width: 58px;
+    flex: none;
+  }
+  .rail .undo {
+    margin: 0 0 0 auto;
+  }
+  canvas#map {
+    width: 100% !important;
+    height: auto !important;
+  }
+  .hint-bar {
+    position: static;
+    max-width: none;
+    margin-top: 6px;
+  }
+  .stage {
+    display: block;
+    background: none;
+  }
+  main > aside {
+    overflow: visible;
+  }
+}
+.rail .tool-sub[hidden] {
+  display: none;
+}

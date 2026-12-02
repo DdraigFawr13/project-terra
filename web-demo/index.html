@@ -14,17 +14,76 @@
         <button id="mode-dm" class="on">DM view</button>
         <button id="mode-players">Players' view</button>
       </div>
-      <div class="seg" role="group" aria-label="Tool">
-        <button id="tool-move" class="on" title="Drag tokens, tap doors and torches">✋ Move</button>
-        <button id="tool-reveal" title="Paint to show an area to the players">☀ Reveal</button>
-        <button id="tool-cover" title="Paint to hide an area again">☁ Cover</button>
-        <button id="reset-fog" title="Hide everything you revealed and clear the players' memory">↺ Reset fog</button>
-      </div>
       <button id="open-cal">📐 Calibrate table</button>
       <button id="open-players" class="primary">Open player window</button>
     </header>
     <main>
-      <div class="stage"><canvas id="map" aria-label="Battle map"></canvas></div>
+      <!-- The tool column, as in Terra (D-032): the main tools on top, the options for the tool picked below, Undo at the foot. -->
+      <nav class="rail" aria-label="Map tools">
+        <div class="tool-main" role="group" aria-label="Tool">
+          <button data-tool="select" data-icon="select" title="Select (V): drag tokens and discs, tap doors and torches">
+            Select<kbd>V</kbd>
+          </button>
+          <button data-tool="reveal" data-icon="uncover" title="Uncover (U): paint to show the players an area">Uncover<kbd>U</kbd></button>
+          <button data-tool="dim" data-icon="dim" title="Dim (G): paint to grey out what the players saw before">Dim<kbd>G</kbd></button>
+          <button data-tool="cover" data-icon="cover" title="Cover (C): paint black again, as if never seen">Cover<kbd>C</kbd></button>
+          <button data-tool="marker" data-icon="marker" title="Marker (M): place numbered enemy discs">Marker<kbd>M</kbd></button>
+          <button data-tool="ping" data-icon="ping" title="Ping (P): tap to ping, hold to pin, drag to point">Ping<kbd>P</kbd></button>
+          <button data-tool="draw" data-icon="edit" title="Draw (D): freehand lines on the map">Draw<kbd>D</kbd></button>
+          <button data-tool="erase" data-icon="eraser" title="Eraser (E): rub out lines and pins">Eraser<kbd>E</kbd></button>
+        </div>
+        <div id="opt-fog" class="tool-sub" hidden>
+          <div class="tool-group" role="group" aria-label="Draw with (S switches)">
+            <button data-shape="brush" data-icon="brush" title="Brush (S)">Brush</button>
+            <button data-shape="box" data-icon="box" title="Box: whole squares (S)">Box</button>
+          </div>
+          <div class="tool-group" role="group" aria-label="Brush size">
+            <button data-size="1" title="1-inch brush"><span class="sz s1"></span>1 in</button>
+            <button data-size="2" title="2-inch brush"><span class="sz s2"></span>2 in</button>
+            <button data-size="4" title="4-inch brush"><span class="sz s4"></span>4 in</button>
+          </div>
+        </div>
+        <div id="opt-marker" class="tool-sub" hidden>
+          <div class="tool-group swatches" role="group" aria-label="Disc colour">
+            <button data-mcolor="#dc2626" title="Red"><span class="swatch" style="background: #dc2626"></span></button>
+            <button data-mcolor="#2563eb" title="Blue"><span class="swatch" style="background: #2563eb"></span></button>
+            <button data-mcolor="#16a34a" title="Green"><span class="swatch" style="background: #16a34a"></span></button>
+            <button data-mcolor="#9333ea" title="Purple"><span class="swatch" style="background: #9333ea"></span></button>
+          </div>
+          <div class="tool-group" role="group" aria-label="Disc size">
+            <button data-msize="0.5" title="Medium: 1 square"><span class="sz s1"></span>1 sq</button>
+            <button data-msize="1" title="Large: 2 × 2 squares"><span class="sz s2"></span>2 sq</button>
+            <button data-msize="1.5" title="Huge: 3 × 3 squares"><span class="sz s4"></span>3 sq</button>
+          </div>
+        </div>
+        <div id="opt-ping" class="tool-sub" hidden>
+          <div class="tool-group" role="group" aria-label="Who sees a new pin">
+            <button data-pin-table="true" data-icon="party" title="New pins: the players see them">Players</button>
+            <button data-pin-table="false" data-icon="hide" title="New pins: only you see them">Only me</button>
+          </div>
+        </div>
+        <div id="opt-draw" class="tool-sub" hidden>
+          <div class="tool-group" role="group" aria-label="Who sees new lines">
+            <button data-ink-table="true" data-icon="party" title="New lines: the players see them">Players</button>
+            <button data-ink-table="false" data-icon="hide" title="New lines: only you see them">Only me</button>
+          </div>
+          <div class="tool-group" role="group" aria-label="How long new lines stay">
+            <button data-ink-fade="false" data-icon="pin" title="New lines stay until rubbed out">Stay</button>
+            <button data-ink-fade="true" data-icon="timer" title="New lines fade after 10 seconds">10 s</button>
+          </div>
+          <div class="tool-group swatches" role="group" aria-label="Line colour">
+            <button data-ink="#f8fafc" title="White"><span class="swatch" style="background: #f8fafc"></span></button>
+            <button data-ink="#ef4444" title="Red"><span class="swatch" style="background: #ef4444"></span></button>
+            <button data-ink="#facc15" title="Yellow"><span class="swatch" style="background: #facc15"></span></button>
+            <button data-ink="#22d3ee" title="Cyan"><span class="swatch" style="background: #22d3ee"></span></button>
+          </div>
+        </div>
+        <button id="undo" class="undo" data-icon="undo" title="Undo (Ctrl+Z)">Undo</button>
+      </nav>
+      <div class="stage" id="stage">
+        <canvas id="map" aria-label="Battle map"></canvas>
+        <div id="hint" class="hint-bar"></div>
+      </div>
       <aside>
         <section>
           <h2>Table</h2>
@@ -39,6 +98,7 @@
             <span><i class="k-hid"></i>Hidden from players</span>
           </div>
           <div class="row">
+            <button id="reset-fog" title="Hide everything you uncovered and clear the players' memory">↺ Reset fog</button>
             <button id="reset-all">Reset scene</button>
           </div>
         </section>
@@ -53,19 +113,16 @@
         <section class="help">
           <h2>How to use</h2>
           <ul>
-            <li>Drag any token. Sight and light follow it live, and what the party has seen stays as grey memory.</li>
-            <li>
-              Reveal and Cover paint areas in or out of the players' view by hand; the DM map shades what players can't see. ↺ Reset fog
-              hides it all again. Turn off “Sight follows tokens” to run the fog only by hand.
-            </li>
-            <li>Tap a door to open or close it.</li>
-            <li>Tap a torch flame to light or snuff it.</li>
+            <li>Pick a tool on the left (or press its key). The bar over the map says what it does.</li>
+            <li>Select: drag tokens and discs. Tap a door to open it, a torch flame to light or snuff it.</li>
+            <li>Uncover, Dim and Cover paint the players' fog with a brush or whole-square boxes.</li>
+            <li>Ping: tap to ping, hold to leave a pin, drag to point with a fading trail.</li>
             <li>“Open player window” shows only what the party can see. Put it on a second screen or projector.</li>
           </ul>
           <p class="small">
             Map from Terra's seeded generator. Monsters are from the SRD 5.2 (CC BY 4.0, Wizards of the Coast). Light radii: SRD 5.2
             Adventuring Gear. Token art from <a href="https://game-icons.net">game-icons.net</a> by Lorc, Delapouite and contributors (CC BY
-            3.0).
+            3.0). Tool icons from <a href="https://lucide.dev">Lucide</a> (ISC).
           </p>
         </section>
       </aside>

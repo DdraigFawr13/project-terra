@@ -27,6 +27,8 @@ export type World = {
   sightOn: boolean;
 };
 
+export type FogMode = "reveal" | "dim" | "cover";
+
 /** Cells per inch of the DM's hand-revealed grid. */
 const CELLS = 8;
 
@@ -79,19 +81,44 @@ export class Renderer {
     this.paintRevealed();
   }
 
-  /** The DM's brush: reveal (or cover) a disc of radius `r` inches. Covering also wipes the players' memory there. */
-  brush(p: Point, r: number, reveal: boolean): void {
-    for (let y = Math.max(0, Math.floor((p.y - r) * CELLS)); y < Math.min(this.rows, Math.ceil((p.y + r) * CELLS)); y++)
-      for (let x = Math.max(0, Math.floor((p.x - r) * CELLS)); x < Math.min(this.cols, Math.ceil((p.x + r) * CELLS)); x++)
-        if (Math.hypot((x + 0.5) / CELLS - p.x, (y + 0.5) / CELLS - p.y) <= r) this.grid[y * this.cols + x] = reveal ? 1 : 0;
-    if (!reveal) {
-      const e = ctx2d(this.explored);
-      e.globalCompositeOperation = "source-over";
-      e.fillStyle = "#000";
-      e.beginPath();
-      e.arc(p.x * PPI, p.y * PPI, r * PPI, 0, Math.PI * 2);
-      e.fill();
-    }
+  /**
+   * The DM's fog brush on a disc of radius `r` inches. Uncover shows it to the players; Dim takes it back to grey
+   * memory (what they saw before); Cover makes it black again, as if never seen.
+   */
+  brush(p: Point, r: number, mode: FogMode): void {
+    this.paint(mode, (x, y) => Math.hypot(x - p.x, y - p.y) <= r, { x0: p.x - r, y0: p.y - r, x1: p.x + r, y1: p.y + r });
+  }
+
+  /** The same, for whole squares from (x0, y0) to (x1, y1) inches. */
+  box(x0: number, y0: number, x1: number, y1: number, mode: FogMode): void {
+    this.paint(mode, () => true, { x0, y0, x1, y1 });
+  }
+
+  private paint(mode: FogMode, inside: (x: number, y: number) => boolean, b: { x0: number; y0: number; x1: number; y1: number }): void {
+    const e = ctx2d(this.explored);
+    e.globalCompositeOperation = "source-over";
+    e.fillStyle = "#000";
+    for (let y = Math.max(0, Math.floor(b.y0 * CELLS)); y < Math.min(this.rows, Math.ceil(b.y1 * CELLS)); y++)
+      for (let x = Math.max(0, Math.floor(b.x0 * CELLS)); x < Math.min(this.cols, Math.ceil(b.x1 * CELLS)); x++) {
+        if (!inside((x + 0.5) / CELLS, (y + 0.5) / CELLS)) continue;
+        this.grid[y * this.cols + x] = mode === "reveal" ? 1 : 0;
+        if (mode === "cover") e.fillRect((x / CELLS) * PPI, (y / CELLS) * PPI, PPI / CELLS + 0.5, PPI / CELLS + 0.5);
+      }
+    this.paintRevealed();
+  }
+
+  /** Everything the fog holds, for Undo. */
+  snapshot(): { grid: Uint8Array; explored: Canvas } {
+    const c = canvas(this.w, this.h);
+    ctx2d(c).drawImage(this.explored, 0, 0);
+    return { grid: this.grid.slice(), explored: c };
+  }
+
+  restore(s: { grid: Uint8Array; explored: Canvas }): void {
+    this.grid.set(s.grid);
+    const e = ctx2d(this.explored);
+    e.globalCompositeOperation = "source-over";
+    e.drawImage(s.explored, 0, 0);
     this.paintRevealed();
   }
 
@@ -259,7 +286,6 @@ export class Renderer {
       showSight: boolean;
       showFog: boolean;
       selected: string | null;
-      brush: { at: Point; r: number; reveal: boolean } | null;
     },
     sights: { token: Token; poly: Point[] }[],
   ): void {
@@ -317,20 +343,6 @@ export class Renderer {
     this.drawLights(c, world);
     drawGrid(c, this.w, this.h, 0.14);
     for (const t of world.tokens) drawToken(c, t, { dm: true, seen: seen.has(t.id), selected: t.id === opts.selected });
-    if (opts.brush) {
-      // Where the brush will paint, and whether it reveals or covers.
-      const { at, r, reveal } = opts.brush;
-      c.save();
-      c.beginPath();
-      c.arc(at.x * PPI, at.y * PPI, r * PPI, 0, Math.PI * 2);
-      c.fillStyle = reveal ? "rgba(250,204,21,0.18)" : "rgba(30,30,60,0.3)";
-      c.fill();
-      c.setLineDash([6, 5]);
-      c.lineWidth = 2.5;
-      c.strokeStyle = reveal ? "#facc15" : "#e2e8f0";
-      c.stroke();
-      c.restore();
-    }
   }
 
   private stripeFill: CanvasPattern | null = null;
