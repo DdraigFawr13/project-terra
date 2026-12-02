@@ -775,14 +775,6 @@ $("reset-all").onclick = () => {
   dirty();
 };
 
-$("open-cal").onclick = () => {
-  // Calibration lives in the player window, over its 3D table.
-  if (popup && !popup.closed) {
-    popup.postMessage({ type: "calibrate" }, location.origin);
-    popup.focus();
-  } else openPlayers();
-};
-
 let toastTimer = 0;
 function toast(text: string): void {
   const el = $("toast");
