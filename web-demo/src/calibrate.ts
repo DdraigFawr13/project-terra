@@ -10,8 +10,6 @@ export const TAPE_IN = { width: 24, height: 16 };
 /** Where the taped rectangle sits on the map, in inches: the map's top-left corner is at (-6, -4) in tape inches. */
 export const MAP_OFFSET_IN = { x: -6, y: -4 };
 
-export type CalMessage = { type: "cal"; cal: Calibration | null; ppi: number };
-
 /** The CSS transform that draws a canvas of the map (at `ppi` pixels per inch) onto a surface with this calibration. */
 export function warpCss(cal: Calibration, surface: { width: number; height: number }, ppi: number): string {
   return css(mapToSurface(cal, surface, ppi));
@@ -160,25 +158,39 @@ function tableTexture(px: number): HTMLCanvasElement {
 
 const clampDist = (d: number) => Math.min(120, Math.max(32, d));
 
-export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; mapPpi: number; onApply: (msg: CalMessage) => void }): {
-  refresh: () => void;
-  resend: () => void;
-} {
-  const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-  const dialog = $<HTMLDialogElement>("cal");
-  const stage = $("projector");
-  const under = $("cal-under") as unknown as SVGSVGElement;
-  const over = $("cal-over") as unknown as SVGSVGElement;
-  const top = $("cal-top");
-  const beam = $("cal-beam");
-  const frame = $("cal-frame");
-  const warp = $<HTMLCanvasElement>("warp");
+/** The projector's own picture size, for a flat view of what it puts out. */
+export const PROJECTOR_PX = { width: PW, height: PH };
+
+export type TableScene = {
+  /** Show this picture of the map (at `ppi` pixels per inch) through the projector. */
+  setPicture(src: HTMLCanvasElement | ImageBitmap, ppi: number): void;
+  /** Show the calibration test grid through the projector. */
+  showGrid(): void;
+  /** Show the corner handles to drag onto the tape. */
+  setCalibrating(on: boolean): void;
+  moveProjector(): void;
+  snap(): void;
+  resetView(): void;
+  calibration(): Calibration;
+  /** Called whenever the corners move: whether they sit on the tape, and the worst miss in inches. */
+  onChange(cb: (ok: boolean, offIn: number) => void): void;
+  redraw(): void;
+};
+
+/** The 3D table, the crooked projector and Terra's warp, built inside `stage` (which sets the size). */
+export function createTableScene(stage: HTMLElement): TableScene {
+  stage.classList.add("projector");
+  stage.innerHTML = `<svg class="cal-svg cal-under"></svg><div class="cal-top"></div><div class="cal-beam"><div class="cal-frame"><canvas class="warp"></canvas></div></div><svg class="cal-svg cal-over"></svg>${[0, 1, 2, 3].map((i) => `<div class="handle" data-i="${i}"></div>`).join("")}`;
+  const q = <T extends Element>(sel: string) => stage.querySelector(sel) as T;
+  const under = q<SVGSVGElement>(".cal-under");
+  const over = q<SVGSVGElement>(".cal-over");
+  const top = q<HTMLElement>(".cal-top");
+  const beam = q<HTMLElement>(".cal-beam");
+  const frame = q<HTMLElement>(".cal-frame");
+  const warp = q<HTMLCanvasElement>(".warp");
   const handles = [...stage.querySelectorAll<HTMLElement>(".handle")];
-  const status = $("cal-status");
-  const apply_ = $<HTMLInputElement>("cal-apply");
   const TEX_PX = 16;
-  const tex = tableTexture(TEX_PX);
-  top.appendChild(tex);
+  top.appendChild(tableTexture(TEX_PX));
 
   let proj = randomProjector();
   let P = projToTable(proj);
@@ -193,12 +205,12 @@ export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; map
       { x: 0.3, y: 0.74 },
     ],
   };
-  let content: "grid" | "map" = "grid";
   /** Where the eye is, round the table: turn (radians, 0 = the DM's seat), height angle, and distance in inches. */
   const SEAT = { yaw: 0, pitch: 0.575, dist: 53.5 };
   const orbit = { ...SEAT };
   let cam: Cam | null = null;
   let C: Matrix = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  let listener: (ok: boolean, offIn: number) => void = () => {};
 
   // The test grid: 1 inch squares over the whole map area, 5 inch lines bolder, the tape rectangle outlined.
   const GRID_PPI = 16;
@@ -234,6 +246,7 @@ export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; map
     c.arc((mapIn.w / 2) * GRID_PPI, (mapIn.h / 2) * GRID_PPI, 3 * GRID_PPI, 0, Math.PI * 2);
     c.stroke();
   }
+  let picture: { src: HTMLCanvasElement | ImageBitmap; ppi: number } = { src: grid, ppi: GRID_PPI };
 
   /** Where each calibration corner lands on the table, in table inches. */
   const landed = () => cal.corners.map((p) => apply(P, { x: p.x * PW, y: p.y * PH }));
@@ -242,11 +255,13 @@ export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; map
   function layout(): void {
     const w = stage.clientWidth;
     const h = stage.clientHeight;
+    if (!w || !h) return;
     // An orbit round the table: by default seated at the near long side, eyes about 2 ft above the table.
     const target: V3 = [0, 2, -2];
     const cp = Math.cos(orbit.pitch);
     const pos: V3 = add(target, mul([Math.sin(orbit.yaw) * cp, -Math.cos(orbit.yaw) * cp, Math.sin(orbit.pitch)], orbit.dist));
-    cam = lookAt(pos, target, w * 0.9, w / 2, h / 2);
+    // Fit the table to whichever is tighter, the width or the height.
+    cam = lookAt(pos, target, Math.min(w * 0.9, h * 1.6), w / 2, h / 2);
     const tq = [world({ x: 0, y: 0 }), world({ x: TW, y: 0 }), world({ x: TW, y: TH }), world({ x: 0, y: TH })].map((p) =>
       see(cam as Cam, p),
     ) as Quad;
@@ -254,6 +269,8 @@ export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; map
     top.style.transform = css(multiply(C, [1 / TEX_PX, 0, 0, 0, 1 / TEX_PX, 0, 0, 0, 1]));
     // The projector's light reaches only the table top (beyond it, it falls on the floor, far below).
     beam.style.clipPath = `polygon(${tq.map((p) => `${p.x}px ${p.y}px`).join(",")})`;
+    under.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    over.setAttribute("viewBox", `0 0 ${w} ${h}`);
     drawSolids();
   }
 
@@ -395,12 +412,8 @@ export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; map
   }
 
   function draw(): void {
-    const w = stage.clientWidth;
-    if (!w || !cam) return;
-    under.setAttribute("viewBox", `0 0 ${w} ${stage.clientHeight}`);
-    over.setAttribute("viewBox", `0 0 ${w} ${stage.clientHeight}`);
-    const src = content === "grid" ? grid : opts.mapCanvas();
-    const ppi = content === "grid" ? GRID_PPI : opts.mapPpi;
+    if (!cam) return;
+    const { src, ppi } = picture;
     if (warp.width !== src.width || warp.height !== src.height) Object.assign(warp, { width: src.width, height: src.height });
     (warp.getContext("2d") as CanvasRenderingContext2D).drawImage(src, 0, 0);
     // The projector's picture: Terra's warp inside it; the picture lands on the table (P) and the table reaches the eye (C).
@@ -408,27 +421,23 @@ export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; map
     warp.style.transform = warpCss(cal, { width: PW, height: PH }, ppi);
     const d = off();
     landed().forEach((t, i) => {
-      const q = apply(C, t);
+      const at = apply(C, t);
       const h = handles[i] as HTMLElement;
-      h.style.left = `${q.x}px`;
-      h.style.top = `${q.y}px`;
+      h.style.left = `${at.x}px`;
+      h.style.top = `${at.y}px`;
       h.classList.toggle("ok", (d[i] as number) < 0.25);
     });
-    const ok = d.every((v) => v < 0.25);
-    status.textContent = ok
-      ? "✓ Lined up: every square is 1 inch on the table"
-      : `Corners off the tape by up to ${Math.max(...d).toFixed(1)} in`;
-    status.classList.toggle("ok", ok);
-  }
-
-  function send(): void {
-    opts.onApply({ type: "cal", cal: apply_.checked ? cal : null, ppi: opts.mapPpi });
+    listener(
+      d.every((v) => v < 0.25),
+      Math.max(...d),
+    );
   }
 
   // Drag a corner: from the screen to the table (C⁻¹), then to the projector's picture (P⁻¹).
   handles.forEach((h, i) => {
     h.addEventListener("pointerdown", (e) => {
       e.preventDefault();
+      e.stopPropagation();
       h.setPointerCapture(e.pointerId);
       const r0 = stage.getBoundingClientRect();
       const start = { x: parseFloat(h.style.left), y: parseFloat(h.style.top) };
@@ -436,11 +445,9 @@ export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; map
       const move = (ev: PointerEvent) => {
         const r = stage.getBoundingClientRect();
         const s = { x: ev.clientX - r.left - grab.x, y: ev.clientY - r.top - grab.y };
-        const onTable = apply(invert(C), s);
-        const px = apply(invert(P), onTable);
+        const px = apply(invert(P), apply(invert(C), s));
         cal = moveCorner(cal, i, { x: px.x / PW, y: px.y / PH });
         draw();
-        send();
       };
       const up = () => {
         h.removeEventListener("pointermove", move);
@@ -452,52 +459,6 @@ export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; map
       h.addEventListener("pointercancel", up);
     });
   });
-
-  const setContent = (c: "grid" | "map") => {
-    content = c;
-    $("cal-grid").classList.toggle("on", c === "grid");
-    $("cal-map").classList.toggle("on", c === "map");
-    draw();
-  };
-  $("cal-grid").onclick = () => setContent("grid");
-  $("cal-map").onclick = () => setContent("map");
-  $("cal-crooked").onclick = () => {
-    // Someone knocked the projector: the corners stay where they were in its picture, so they land somewhere new.
-    proj = randomProjector();
-    P = projToTable(proj);
-    drawProjector();
-    draw();
-  };
-  $("cal-snap").onclick = () => {
-    const start = cal.corners.map((p) => ({ ...p }));
-    const inv = invert(P);
-    const goal = tapeCorners.map((t) => {
-      const q = apply(inv, t);
-      return { x: q.x / PW, y: q.y / PH };
-    });
-    const t0 = performance.now();
-    const step = (now: number) => {
-      const k = Math.min(1, (now - t0) / 600);
-      const e = 1 - (1 - k) ** 3;
-      cal = {
-        ...cal,
-        corners: start.map((p, i) => ({ x: p.x + ((goal[i] as Point).x - p.x) * e, y: p.y + ((goal[i] as Point).y - p.y) * e })) as Quad,
-      };
-      draw();
-      send();
-      if (k < 1) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  };
-  apply_.onchange = send;
-  $("open-cal").onclick = () => {
-    dialog.showModal();
-    requestAnimationFrame(() => {
-      layout();
-      draw();
-    });
-  };
-  $("cal-close").onclick = () => dialog.close();
 
   // Look round the table: drag the scene to turn and tilt, scroll or pinch to come closer or go back.
   const pointers = new Map<number, Point>();
@@ -548,19 +509,55 @@ export function setupCalibration(opts: { mapCanvas: () => HTMLCanvasElement; map
     },
     { passive: false },
   );
-  $("cal-view").onclick = () => {
-    Object.assign(orbit, SEAT);
-    relayout();
-  };
-  new ResizeObserver(() => {
-    if (!dialog.open) return;
-    layout();
-    draw();
-  }).observe(stage);
+  new ResizeObserver(relayout).observe(stage);
+
   return {
-    refresh: () => {
-      if (dialog.open && content === "map") draw();
+    setPicture(src, ppi) {
+      picture = { src, ppi };
+      draw();
     },
-    resend: send,
+    showGrid() {
+      picture = { src: grid, ppi: GRID_PPI };
+      draw();
+    },
+    setCalibrating(on) {
+      stage.classList.toggle("calibrating", on);
+    },
+    moveProjector() {
+      // Someone knocked the projector: the corners stay where they were in its picture, so they land somewhere new.
+      proj = randomProjector();
+      P = projToTable(proj);
+      drawProjector();
+      draw();
+    },
+    snap() {
+      const start = cal.corners.map((p) => ({ ...p }));
+      const inv = invert(P);
+      const goal = tapeCorners.map((t) => {
+        const g = apply(inv, t);
+        return { x: g.x / PW, y: g.y / PH };
+      });
+      const t0 = performance.now();
+      const step = (now: number) => {
+        const k = Math.min(1, (now - t0) / 600);
+        const e = 1 - (1 - k) ** 3;
+        cal = {
+          ...cal,
+          corners: start.map((p, i) => ({ x: p.x + ((goal[i] as Point).x - p.x) * e, y: p.y + ((goal[i] as Point).y - p.y) * e })) as Quad,
+        };
+        draw();
+        if (k < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    },
+    resetView() {
+      Object.assign(orbit, SEAT);
+      relayout();
+    },
+    calibration: () => cal,
+    onChange(cb) {
+      listener = cb;
+    },
+    redraw: relayout,
   };
 }

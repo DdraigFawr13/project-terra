@@ -14,7 +14,7 @@
         <button id="mode-dm" class="on">DM view</button>
         <button id="mode-players">Players' view</button>
       </div>
-      <button id="open-cal">📐 Calibrate table</button>
+      <button id="open-cal" title="Open the player window on its table calibration">📐 Calibrate table</button>
       <button id="open-players" class="primary">Open player window</button>
     </header>
     <main>
@@ -117,7 +117,10 @@
             <li>Select: drag tokens and discs. Tap a door to open it, a torch flame to light or snuff it.</li>
             <li>Uncover, Dim and Cover paint the players' fog with a brush or whole-square boxes.</li>
             <li>Ping: tap to ping, hold to leave a pin, drag to point with a fading trail.</li>
-            <li>“Open player window” shows only what the party can see. Put it on a second screen or projector.</li>
+            <li>
+              “Open player window” shows what the players see: first you calibrate the projector over a 3D table, then the game appears on
+              that table. Its toggle shows the projector's own output instead.
+            </li>
           </ul>
           <p class="small">
             Map from Terra's seeded generator. Monsters are from the SRD 5.2 (CC BY 4.0, Wizards of the Coast). Light radii: SRD 5.2
@@ -127,41 +130,6 @@
         </section>
       </aside>
     </main>
-    <dialog id="cal">
-      <div class="cal-head">
-        <h2>Table calibration</h2>
-        <button id="cal-close" aria-label="Close">✕</button>
-      </div>
-      <p class="cal-steps">
-        A projector on the ceiling is never square to the table. Tape a rectangle of known size on the mat (here <b>24 × 16 in</b>), then
-        drag the four corners of the projected rectangle onto the tape. Terra then warps everything it projects so every grid square is
-        exactly 1 inch on the table, under the players' minis. “Move projector” knocks it crooked again. Drag the scene to look round the
-        table; scroll or pinch to zoom.
-      </p>
-      <div id="projector" class="projector">
-        <svg id="cal-under" class="cal-svg"></svg>
-        <div id="cal-top" class="cal-top"></div>
-        <div id="cal-beam" class="cal-beam">
-          <div id="cal-frame" class="cal-frame"><canvas id="warp"></canvas></div>
-        </div>
-        <svg id="cal-over" class="cal-svg"></svg>
-        <div class="handle" data-i="0"></div>
-        <div class="handle" data-i="1"></div>
-        <div class="handle" data-i="2"></div>
-        <div class="handle" data-i="3"></div>
-      </div>
-      <p id="cal-status" class="cal-status" aria-live="polite">Drag the corners onto the tape.</p>
-      <div class="cal-bar">
-        <div class="seg">
-          <button id="cal-grid" class="on">Test grid</button>
-          <button id="cal-map">Live map</button>
-        </div>
-        <button id="cal-crooked">Move projector</button>
-        <button id="cal-snap">Snap to tape</button>
-        <button id="cal-view" title="Back to the DM's seat">↺ Reset view</button>
-        <label class="check"><input type="checkbox" id="cal-apply" /> Warp player window</label>
-      </div>
-    </dialog>
     <div id="toast" role="status"></div>
     <script type="module" src="dm.js"></script>
   </body>

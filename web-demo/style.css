@@ -220,19 +220,6 @@ a {
 canvas#map.paint {
   cursor: crosshair;
 }
-dialog#cal {
-  width: min(980px, calc(100vw - 16px));
-  max-height: calc(100vh - 16px);
-  overflow: auto;
-  background: var(--panel);
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 14px;
-}
-dialog#cal::backdrop {
-  background: rgba(0, 0, 0, 0.7);
-}
 .cal-head {
   display: flex;
   justify-content: space-between;
@@ -244,9 +231,6 @@ dialog#cal::backdrop {
 .cal-steps {
   color: var(--muted);
   margin: 8px 0 12px;
-}
-dialog#cal {
-  margin-top: 16px;
 }
 .projector {
   position: relative;
@@ -293,7 +277,7 @@ dialog#cal {
   /* A projector's black is not black: a faint grey wash over its whole picture. */
   background: rgba(70, 76, 96, 0.28);
 }
-#warp {
+.warp {
   position: absolute;
   left: 0;
   top: 0;
@@ -576,4 +560,104 @@ canvas#map {
 }
 .projector.turning {
   cursor: grabbing;
+}
+/* ---- The player window: the 3D table filling the window, or the projector's own output. ---- */
+.handle {
+  display: none;
+}
+.projector.calibrating .handle {
+  display: block;
+}
+body.player {
+  height: 100vh;
+  height: 100dvh;
+  display: block;
+  overflow: hidden;
+  background: #0b0b0d;
+}
+body.player .scene {
+  position: fixed;
+  inset: 0;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+body.player [hidden] {
+  display: none !important;
+}
+.flat {
+  position: fixed;
+  inset: 0;
+  background: #000;
+}
+.flat-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1280px;
+  height: 720px;
+  overflow: hidden;
+  transform-origin: 0 0;
+  background: #000;
+  outline: 1px solid #222;
+}
+#flat-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.pbar {
+  position: fixed;
+  top: 10px;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  width: fit-content;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px;
+  background: rgba(15, 17, 21, 0.78);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  z-index: 5;
+  max-width: calc(100vw - 16px);
+}
+.cal-card {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  width: min(620px, calc(100vw - 24px));
+  background: rgba(23, 26, 33, 0.92);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  z-index: 5;
+}
+.cal-card h2 {
+  margin: 0 0 6px;
+}
+.cal-card p {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.cal-card .cal-status {
+  color: var(--text);
+}
+.cal-card .cal-status.ok {
+  color: #4ade80;
+}
+.wait {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  background: rgba(15, 17, 21, 0.85);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 14px;
+  z-index: 5;
 }

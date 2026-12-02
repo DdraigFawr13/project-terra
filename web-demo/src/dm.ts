@@ -20,7 +20,6 @@ import {
   type Ping,
   type Trail,
 } from "./annotate.ts";
-import { setupCalibration, type CalMessage } from "./calibrate.ts";
 import { ICONS } from "./icons.ts";
 import { onFloor, PPI, Renderer, type FogMode, type World } from "./render.ts";
 import { CARRY_FEET, MAP, startTokens, type Carry, type Token } from "./scene.ts";
@@ -154,7 +153,6 @@ function frame(): void {
       drawCursor(vctx);
     } else vctx.drawImage(playerFrame, 0, 0);
     sendFrame();
-    calibration.refresh();
     const moving = pings.length > 0 || trails.length > 0 || marks.lines.some((l) => l.fadeAt !== null);
     if (moving) frame();
   });
@@ -223,7 +221,6 @@ window.addEventListener("message", (e) => {
   if ((e.data as { type?: string })?.type === "ready") {
     popup = e.source as Window;
     updatePopupState();
-    calibration.resend();
     frame();
   }
 });
@@ -748,13 +745,13 @@ $("reset-all").onclick = () => {
   dirty();
 };
 
-const calibration = setupCalibration({
-  mapCanvas: () => playerFrame,
-  mapPpi: PPI,
-  onApply: (msg: CalMessage) => {
-    if (popup && !popup.closed) popup.postMessage(msg, location.origin);
-  },
-});
+$("open-cal").onclick = () => {
+  // Calibration lives in the player window, over its 3D table.
+  if (popup && !popup.closed) {
+    popup.postMessage({ type: "calibrate" }, location.origin);
+    popup.focus();
+  } else openPlayers();
+};
 
 let toastTimer = 0;
 function toast(text: string): void {
