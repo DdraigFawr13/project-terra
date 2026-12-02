@@ -53,6 +53,8 @@ let marks: Marks = emptyMarks();
 const pings: Ping[] = [];
 const trails: Trail[] = [];
 let selected: string | null = null;
+/** The enemy disc picked with Select, for Delete or the panel's Remove. */
+let selectedMarker: number | null = null;
 let mode: "dm" | "players" = "dm";
 const opts = { showLight: true, showSight: false, showFog: true };
 let popup: Window | null = null;
@@ -73,14 +75,15 @@ const set = {
 };
 const FOG: Partial<Record<Tool, FogMode>> = { reveal: "reveal", dim: "dim", cover: "cover" };
 const HINTS: Record<Tool, string> = {
-  select: "<b>Select</b>: drag tokens and enemy discs. Tap a door to open or close it, a torch flame to light or snuff it.",
+  select:
+    "<b>Select</b>: drag tokens and enemy discs (tap a disc, then <kbd>Delete</kbd> removes it). Tap a door to open or close it, a torch flame to light or snuff it.",
   reveal: "<b>Uncover</b>: paint to show the players an area. <kbd>S</kbd> switches brush and box.",
   dim: "<b>Dim</b>: paint to grey an area back to what the players remember (no monsters, no light).",
   cover: "<b>Cover</b>: paint black again, as if the players never saw it.",
   marker: "<b>Marker</b>: tap to place a numbered enemy disc; tap a disc to take it away. Move discs with Select.",
   ping: "<b>Ping</b>: tap to ping the table, hold to leave a pin, drag to point with a fading trail. Tap a pin to take it away.",
   draw: "<b>Draw</b>: freehand lines. Pick who sees them, whether they stay or fade, and the colour.",
-  erase: "<b>Eraser</b>: rub over lines and pins to take them away. Undo brings a whole swipe back.",
+  erase: "<b>Eraser</b>: rub over lines, pins and enemy discs to take them away. Undo brings a whole swipe back.",
 };
 
 // ---- undo: a snapshot before each change ----
@@ -162,6 +165,15 @@ function drawMarks(c: CanvasRenderingContext2D, dm: boolean, now: number): void 
   for (const m of marks.markers) {
     const seen = !!last && renderer.partySees(world, last.segs, last.srcs, m.at);
     if (dm || seen) drawMarker(c, m, dm, seen);
+    if (dm && m.id === selectedMarker) {
+      c.save();
+      c.beginPath();
+      c.arc(m.at.x * PPI, m.at.y * PPI, m.r * PPI * 0.9 + 5, 0, Math.PI * 2);
+      c.lineWidth = 4;
+      c.strokeStyle = "#fde047";
+      c.stroke();
+      c.restore();
+    }
   }
   for (const p of marks.pins) if (dm || p.table) drawPin(c, p, dm);
   for (const t of trails) if (dm || t.table) drawTrail(c, t, now);
@@ -286,9 +298,15 @@ let liveTrail: Trail | null = null;
 function erase(p: Point): boolean {
   const lines = marks.lines.filter((l) => !lineNear(l, p, ERASE_IN));
   const pins = marks.pins.filter((x) => !near(x.at, p, ERASE_IN + 0.3));
-  const changed = lines.length !== marks.lines.length || pins.length !== marks.pins.length;
+  const markers = marks.markers.filter((m) => !near(m.at, p, ERASE_IN + m.r));
+  const changed = lines.length !== marks.lines.length || pins.length !== marks.pins.length || markers.length !== marks.markers.length;
   marks.lines = lines;
   marks.pins = pins;
+  if (markers.length !== marks.markers.length) {
+    marks.markers = markers;
+    if (!markers.some((m) => m.id === selectedMarker)) selectedMarker = null;
+    sceneDirty = true;
+  }
   return changed;
 }
 
@@ -313,8 +331,11 @@ view.addEventListener("pointerdown", (e) => {
   if (tool === "marker") {
     pushUndo();
     const hit = [...marks.markers].reverse().find((m) => near(m.at, p, m.r));
-    if (hit) marks.markers = marks.markers.filter((m) => m !== hit);
-    else {
+    if (hit) {
+      marks.markers = marks.markers.filter((m) => m !== hit);
+      if (hit.id === selectedMarker) selectedMarker = null;
+      sceneDirty = true;
+    } else {
       const n = Math.max(0, ...marks.markers.filter((m) => m.color === set.mcolor).map((m) => m.n)) + 1;
       marks.markers.push({ id: Date.now(), at: snapDisc(p, set.msize), r: set.msize, color: set.mcolor, n });
     }
@@ -352,6 +373,7 @@ view.addEventListener("pointerdown", (e) => {
   const t = tokenAt(p);
   if (t) {
     selected = t.id;
+    selectedMarker = null;
     g = { kind: "token", id: t.id, dx: t.at.x - p.x, dy: t.at.y - p.y, moved: false, start: p, from: t.at };
     dirty();
     return;
@@ -359,6 +381,9 @@ view.addEventListener("pointerdown", (e) => {
   const m = mode === "dm" ? [...marks.markers].reverse().find((x) => near(x.at, p, x.r)) : undefined;
   if (m) {
     g = { kind: "marker", id: m.id, dx: m.at.x - p.x, dy: m.at.y - p.y, moved: false, start: p };
+    selectedMarker = m.id;
+    selected = null;
+    dirty();
     return;
   }
   if (mode !== "dm") return;
@@ -377,6 +402,7 @@ view.addEventListener("pointerdown", (e) => {
     return;
   }
   selected = null;
+  selectedMarker = null;
   dirty();
 });
 
@@ -565,6 +591,11 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if ((e.key === "Delete" || e.key === "Backspace") && selectedMarker !== null) {
+    e.preventDefault();
+    removeMarker(selectedMarker);
+    return;
+  }
   if (k === "s" && FOG[tool]) {
     set.shape = set.shape === "brush" ? "box" : "brush";
     document.querySelectorAll<HTMLElement>("[data-shape]").forEach((b) => b.classList.toggle("on", b.dataset.shape === set.shape));
@@ -590,6 +621,13 @@ function fit(): void {
 new ResizeObserver(fit).observe(stage);
 window.addEventListener("resize", fit);
 
+function removeMarker(id: number): void {
+  pushUndo();
+  marks.markers = marks.markers.filter((m) => m.id !== id);
+  if (selectedMarker === id) selectedMarker = null;
+  dirty();
+}
+
 // ---- side panel ----
 function renderPanel(): void {
   const list = $("tokens");
@@ -608,11 +646,17 @@ function renderPanel(): void {
   }
   const t = world.tokens.find((x) => x.id === selected);
   const box = $("detail");
-  const key = t ? `${t.id}|${t.carry}|${t.hidden}|${t.darkvisionFt}` : "";
+  const mk = marks.markers.find((m) => m.id === selectedMarker);
+  const key = mk ? `m${mk.id}` : t ? `${t.id}|${t.carry}|${t.hidden}|${t.darkvisionFt}` : "";
   if (box.dataset.key === key) return;
   box.dataset.key = key;
+  if (mk) {
+    box.innerHTML = `<h3><span class="swatch" style="background:${mk.color};display:inline-block;vertical-align:-3px"></span> Enemy disc ${mk.n}</h3><p class="hint">Drag it with Select. Players see it only where the party can see.</p><div class="row"><button id="remove-marker">🗑 Remove disc</button></div>`;
+    $("remove-marker").onclick = () => removeMarker(mk.id);
+    return;
+  }
   if (!t) {
-    box.innerHTML = `<p class="hint">Select a token to change its light or hide it.</p>`;
+    box.innerHTML = `<p class="hint">Select a token to change its light or hide it, or an enemy disc to remove it.</p>`;
     return;
   }
   if (t.side === "party") {
@@ -696,6 +740,7 @@ $("reset-fog").onclick = () => {
 $("reset-all").onclick = () => {
   world = { ...fresh(), daylight: world.daylight, sightOn: world.sightOn };
   marks = emptyMarks();
+  selectedMarker = null;
   undoStack.length = 0;
   updateUndo();
   selected = null;

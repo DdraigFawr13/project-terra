@@ -133,20 +133,24 @@
         <button id="cal-close" aria-label="Close">✕</button>
       </div>
       <p class="cal-steps">
-        At the table, a projector is never square on. Tape a rectangle of known size on the mat (here <b>24 × 16 in</b>, the yellow tape),
-        then drag the four white corners until the projected rectangle sits on the tape. Terra then warps everything it projects so each
-        grid square is exactly 1 inch on the table, under the players' minis.
+        A projector on the ceiling is never square to the table. Tape a rectangle of known size on the mat (here <b>24 × 16 in</b>), then
+        drag the four corners of the projected rectangle onto the tape. Terra then warps everything it projects so every grid square is
+        exactly 1 inch on the table, under the players' minis. “Move projector” knocks it crooked again.
       </p>
       <div id="projector" class="projector">
-        <svg id="tape" class="tape"></svg>
-        <div class="warp-clip"><canvas id="warp"></canvas></div>
+        <svg id="cal-under" class="cal-svg"></svg>
+        <div id="cal-top" class="cal-top"></div>
+        <div id="cal-beam" class="cal-beam">
+          <div id="cal-frame" class="cal-frame"><canvas id="warp"></canvas></div>
+        </div>
+        <svg id="cal-over" class="cal-svg"></svg>
         <div class="handle" data-i="0"></div>
         <div class="handle" data-i="1"></div>
         <div class="handle" data-i="2"></div>
         <div class="handle" data-i="3"></div>
       </div>
+      <p id="cal-status" class="cal-status" aria-live="polite">Drag the corners onto the tape.</p>
       <div class="cal-bar">
-        <span id="cal-status">Drag the corners onto the tape.</span>
         <div class="seg">
           <button id="cal-grid" class="on">Test grid</button>
           <button id="cal-map">Live map</button>

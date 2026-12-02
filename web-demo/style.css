@@ -245,6 +245,9 @@ dialog#cal::backdrop {
   color: var(--muted);
   margin: 8px 0 12px;
 }
+dialog#cal {
+  margin-top: 16px;
+}
 .projector {
   position: relative;
   aspect-ratio: 16 / 9;
@@ -252,25 +255,43 @@ dialog#cal::backdrop {
   overflow: hidden;
   touch-action: none;
   user-select: none;
-  background:
-    repeating-linear-gradient(92deg, rgba(0, 0, 0, 0.06) 0 3px, transparent 3px 22px),
-    repeating-linear-gradient(88deg, rgba(255, 255, 255, 0.04) 0 2px, transparent 2px 37px),
-    linear-gradient(160deg, #6b4423, #4a2c14 60%, #3b220f);
+  background: radial-gradient(ellipse at 50% 30%, #2a2c33 0%, #15161a 55%, #0b0b0d 100%);
 }
-.tape,
-.warp-clip {
+.cal-svg,
+.cal-beam {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
 }
-.tape {
-  z-index: 2;
+.cal-svg {
   pointer-events: none;
 }
-.warp-clip {
+.cal-top {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  filter: brightness(0.62);
+}
+.cal-top canvas {
+  display: block;
+}
+.cal-beam {
   overflow: hidden;
   mix-blend-mode: screen;
+  pointer-events: none;
+}
+.cal-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1280px;
+  height: 720px;
+  overflow: hidden;
+  transform-origin: 0 0;
+  /* A projector's black is not black: a faint grey wash over its whole picture. */
+  background: rgba(70, 76, 96, 0.28);
 }
 #warp {
   position: absolute;
@@ -281,31 +302,40 @@ dialog#cal::backdrop {
 .handle {
   position: absolute;
   z-index: 3;
-  width: 28px;
-  height: 28px;
-  margin: -14px 0 0 -14px;
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
   border-radius: 50%;
   border: 3px solid #fff;
-  background: rgba(37, 99, 235, 0.55);
-  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.5);
+  background: rgba(37, 99, 235, 0.45);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55);
   cursor: grab;
   touch-action: none;
 }
+.handle::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  border-radius: 50%;
+  background: #fff;
+}
 .handle.ok {
-  background: rgba(22, 163, 74, 0.8);
+  background: rgba(22, 163, 74, 0.7);
 }
-.cal-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin-top: 12px;
-}
-#cal-status {
-  margin-right: auto;
+/* One line, always the same height, so the picture never moves under the pointer while dragging. */
+.cal-status {
+  height: 1.5em;
+  margin: 10px 0 0;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-#cal-status.ok {
+.cal-status.ok {
   color: #4ade80;
 }
 .legend {
@@ -533,4 +563,11 @@ canvas#map {
 }
 .rail .tool-sub[hidden] {
   display: none;
+}
+.cal-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
 }
