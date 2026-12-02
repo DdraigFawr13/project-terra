@@ -72,6 +72,7 @@ export class Renderer {
 
   resetFog(): void {
     const c = ctx2d(this.explored);
+    c.globalCompositeOperation = "source-over";
     c.fillStyle = "#000";
     c.fillRect(0, 0, this.w, this.h);
     this.grid.fill(0);
@@ -253,7 +254,13 @@ export class Renderer {
     out: Canvas,
     world: World,
     seen: Set<string>,
-    opts: { showLight: boolean; showSight: boolean; selected: string | null },
+    opts: {
+      showLight: boolean;
+      showSight: boolean;
+      showFog: boolean;
+      selected: string | null;
+      brush: { at: Point; r: number; reveal: boolean } | null;
+    },
     sights: { token: Token; poly: Point[] }[],
   ): void {
     const c = ctx2d(out);
@@ -282,22 +289,65 @@ export class Renderer {
       }
       c.restore();
     }
-    if (!world.sightOn) {
-      // Sight off: shade what the players can't see, so the DM knows what is still hidden.
-      const t = ctx2d(this.tmp);
-      t.globalCompositeOperation = "source-over";
-      t.fillStyle = "rgb(150,150,190)";
-      t.fillRect(0, 0, this.w, this.h);
-      t.globalCompositeOperation = "lighten";
-      t.drawImage(this.revealed, 0, 0, this.w, this.h);
-      c.globalCompositeOperation = "multiply";
+    if (opts.showFog) {
+      // The players' fog on the DM's map: dark stripes where they see nothing, a blue tint where they only remember,
+      // clear where they see now.
+      const known = this.toAlpha(this.explored, 2.5, this.alphaKnown);
+      const now = this.toAlpha(this.vis, 4, this.alphaNow);
+      const hid = ctx2d(this.tmp);
+      hid.globalCompositeOperation = "source-over";
+      hid.clearRect(0, 0, this.w, this.h);
+      hid.fillStyle = this.stripes(hid);
+      hid.fillRect(0, 0, this.w, this.h);
+      hid.globalCompositeOperation = "destination-out";
+      hid.drawImage(known, 0, 0);
+      const mem = ctx2d(this.tmp2);
+      mem.globalCompositeOperation = "source-over";
+      mem.clearRect(0, 0, this.w, this.h);
+      mem.fillStyle = "rgba(70,110,230,0.32)";
+      mem.fillRect(0, 0, this.w, this.h);
+      mem.globalCompositeOperation = "destination-out";
+      mem.drawImage(now, 0, 0);
+      mem.globalCompositeOperation = "destination-in";
+      mem.drawImage(known, 0, 0);
       c.drawImage(this.tmp, 0, 0);
-      c.globalCompositeOperation = "source-over";
+      c.drawImage(this.tmp2, 0, 0);
     }
     this.drawDoors(c, world.doors);
     this.drawLights(c, world);
     drawGrid(c, this.w, this.h, 0.14);
     for (const t of world.tokens) drawToken(c, t, { dm: true, seen: seen.has(t.id), selected: t.id === opts.selected });
+    if (opts.brush) {
+      // Where the brush will paint, and whether it reveals or covers.
+      const { at, r, reveal } = opts.brush;
+      c.save();
+      c.beginPath();
+      c.arc(at.x * PPI, at.y * PPI, r * PPI, 0, Math.PI * 2);
+      c.fillStyle = reveal ? "rgba(250,204,21,0.18)" : "rgba(30,30,60,0.3)";
+      c.fill();
+      c.setLineDash([6, 5]);
+      c.lineWidth = 2.5;
+      c.strokeStyle = reveal ? "#facc15" : "#e2e8f0";
+      c.stroke();
+      c.restore();
+    }
+  }
+
+  private stripeFill: CanvasPattern | null = null;
+  private stripes(c: CanvasRenderingContext2D): CanvasPattern | string {
+    if (this.stripeFill) return this.stripeFill;
+    const t = canvas(16, 16);
+    const x = ctx2d(t);
+    x.fillStyle = "rgba(8,10,28,0.62)";
+    x.fillRect(0, 0, 16, 16);
+    x.strokeStyle = "rgba(8,10,28,0.35)";
+    x.lineWidth = 4;
+    x.beginPath();
+    x.moveTo(-4, 20);
+    x.lineTo(20, -4);
+    x.stroke();
+    this.stripeFill = c.createPattern(t, "repeat");
+    return this.stripeFill ?? "rgba(8,10,28,0.7)";
   }
 
   /** The players' picture: only what the party sees now, plus remembered ground in grey. No hidden data goes in. */
@@ -330,31 +380,32 @@ export class Renderer {
     g.clearRect(0, 0, this.w, this.h);
     drawGrid(g, this.w, this.h, 0.22);
     g.globalCompositeOperation = "destination-in";
-    g.drawImage(this.exploredAlpha(), 0, 0);
+    g.drawImage(this.toAlpha(this.explored, 2.5, this.alphaKnown), 0, 0);
     c.drawImage(this.tmp, 0, 0);
     for (const t of world.tokens) if (t.side === "party" || seen.has(t.id)) drawToken(c, t, { dm: false, seen: true, selected: false });
   }
 
-  private alpha: Canvas | null = null;
-  /** The explored map as an alpha mask (canvas masks read alpha, the explored map is grey). */
-  private exploredAlpha(): Canvas {
-    this.alpha ??= canvas(this.w, this.h);
+  private readonly alphaKnown = canvas(1, 1);
+  private readonly alphaNow = canvas(1, 1);
+  /** A grey map as an alpha mask (canvas masks read alpha), built at a quarter size and scaled up smooth. */
+  private toAlpha(src: Canvas, gain: number, out: Canvas): Canvas {
+    if (out.width !== this.w) Object.assign(out, { width: this.w, height: this.h });
     const small = 4;
     const w = Math.ceil(this.w / small);
     const h = Math.ceil(this.h / small);
     const s = canvas(w, h);
     const sc = ctx2d(s);
-    sc.drawImage(this.explored, 0, 0, w, h);
+    sc.drawImage(src, 0, 0, w, h);
     const d = sc.getImageData(0, 0, w, h);
     for (let i = 0; i < d.data.length; i += 4) {
-      d.data[i + 3] = Math.min(255, (d.data[i] as number) * 2.5);
+      d.data[i + 3] = Math.min(255, (d.data[i] as number) * gain);
       d.data[i] = d.data[i + 1] = d.data[i + 2] = 255;
     }
     sc.putImageData(d, 0, 0);
-    const a = ctx2d(this.alpha);
+    const a = ctx2d(out);
     a.clearRect(0, 0, this.w, this.h);
     a.drawImage(s, 0, 0, this.w, this.h);
-    return this.alpha;
+    return out;
   }
 
   private drawDoors(c: CanvasRenderingContext2D, doors: Door[]): void {

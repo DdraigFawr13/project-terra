@@ -27,7 +27,8 @@ let selected: string | null = null;
 let mode: "dm" | "players" = "dm";
 let tool: "move" | "reveal" | "cover" = "move";
 const BRUSH_IN = 1.5;
-const opts = { showLight: true, showSight: false };
+const opts = { showLight: true, showSight: false, showFog: true };
+let hover: Point | null = null;
 let popup: Window | null = null;
 let last: ReturnType<Renderer["update"]> | null = null;
 
@@ -40,7 +41,14 @@ function redraw(): void {
     queued = false;
     last = renderer.update(world);
     renderer.drawPlayer(playerFrame, world, last.seen);
-    if (mode === "dm") renderer.drawDm(view, world, last.seen, { ...opts, selected }, last.sights);
+    if (mode === "dm")
+      renderer.drawDm(
+        view,
+        world,
+        last.seen,
+        { ...opts, selected, brush: tool !== "move" && hover ? { at: hover, r: BRUSH_IN, reveal: tool === "reveal" } : null },
+        last.sights,
+      );
     else view.getContext("2d")?.drawImage(playerFrame, 0, 0);
     sendFrame();
     calibration.refresh();
@@ -140,6 +148,10 @@ view.addEventListener("pointerdown", (e) => {
 });
 
 view.addEventListener("pointermove", (e) => {
+  if (tool !== "move") {
+    hover = toMap(e);
+    if (!painting) redraw();
+  }
   if (painting) {
     renderer.brush(toMap(e), BRUSH_IN, tool === "reveal");
     redraw();
@@ -176,6 +188,10 @@ const endDrag = () => {
 };
 view.addEventListener("pointerup", endDrag);
 view.addEventListener("pointercancel", endDrag);
+view.addEventListener("pointerleave", () => {
+  hover = null;
+  redraw();
+});
 
 // ---- side panel ----
 function renderPanel(): void {
@@ -265,6 +281,11 @@ toggle(
   (v) => (opts.showLight = v),
 );
 toggle(
+  "show-fog",
+  () => opts.showFog,
+  (v) => (opts.showFog = v),
+);
+toggle(
   "show-sight",
   () => opts.showSight,
   (v) => (opts.showSight = v),
@@ -272,6 +293,7 @@ toggle(
 $("reset-fog").onclick = () => {
   renderer.resetFog();
   redraw();
+  toast("Fog reset: everything you revealed is hidden again, and the players' memory is cleared.");
 };
 $("reset-all").onclick = () => {
   world = { ...fresh(), daylight: world.daylight, sightOn: world.sightOn };

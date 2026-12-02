@@ -308,3 +308,30 @@ dialog#cal::backdrop {
 #cal-status.ok {
   color: #4ade80;
 }
+.legend {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 2px 26px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.legend span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.legend i {
+  width: 18px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid #475569;
+}
+.k-now {
+  background: #f3efe4;
+}
+.k-mem {
+  background: #a9b4dd;
+}
+.k-hid {
+  background: repeating-linear-gradient(135deg, #3a3d52 0 4px, #24263a 4px 8px);
+}
