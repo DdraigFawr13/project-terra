@@ -1,18 +1,44 @@
-// The DM screen: the whole map, drag any token, open and close doors, light and snuff torches. The players' view is
-// drawn here and sent as a picture to the player window, so no hidden monster or note ever reaches it (as in Terra, D-002).
+// The DM screen: the whole map and Terra's tool column (D-032). The players' view is drawn here and sent as a picture
+// to the player window, so no hidden monster or DM-only mark ever reaches it (as in Terra, D-002).
 import type { Point } from "../../src/core/homography.ts";
-import { onFloor, PPI, Renderer, type World } from "./render.ts";
-import { ICONS } from "./icons.ts";
+import { icon, type IconName } from "../../src/renderer/icons.ts";
+import {
+  copyMarks,
+  drawLine,
+  drawMarker,
+  drawPin,
+  drawPing,
+  drawTrail,
+  emptyMarks,
+  FADE_MS,
+  lineAlpha,
+  lineNear,
+  PING_MS,
+  TRAIL_MS,
+  type Line,
+  type Marks,
+  type Ping,
+  type Trail,
+} from "./annotate.ts";
 import { setupCalibration, type CalMessage } from "./calibrate.ts";
+import { ICONS } from "./icons.ts";
+import { onFloor, PPI, Renderer, type FogMode, type World } from "./render.ts";
 import { CARRY_FEET, MAP, startTokens, type Carry, type Token } from "./scene.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = (w: number, h: number) => Object.assign(document.createElement("canvas"), { width: w, height: h });
 
 const renderer = new Renderer(MAP);
+const W = renderer.w;
+const H = renderer.h;
 const view = $<HTMLCanvasElement>("map");
-const playerFrame = Object.assign(document.createElement("canvas"), { width: renderer.w, height: renderer.h });
-view.width = renderer.w;
-view.height = renderer.h;
+Object.assign(view, { width: W, height: H });
+const vctx = view.getContext("2d") as CanvasRenderingContext2D;
+/** The scene as last computed (map, light, fog, tokens), for each view; marks are drawn over them every frame. */
+const dmScene = canvas(W, H);
+const playerScene = canvas(W, H);
+const playerFrame = canvas(W, H);
+const pctx = playerFrame.getContext("2d") as CanvasRenderingContext2D;
 
 const fresh = (): World => ({
   map: MAP,
@@ -23,37 +49,155 @@ const fresh = (): World => ({
   sightOn: true,
 });
 let world = fresh();
+let marks: Marks = emptyMarks();
+const pings: Ping[] = [];
+const trails: Trail[] = [];
 let selected: string | null = null;
 let mode: "dm" | "players" = "dm";
-let tool: "move" | "reveal" | "cover" = "move";
-const BRUSH_IN = 1.5;
 const opts = { showLight: true, showSight: false, showFog: true };
-let hover: Point | null = null;
 let popup: Window | null = null;
 let last: ReturnType<Renderer["update"]> | null = null;
 
-// ---- drawing, at most once per frame ----
+// ---- tools and their options ----
+type Tool = "select" | "reveal" | "dim" | "cover" | "marker" | "ping" | "draw" | "erase";
+let tool: Tool = "select";
+const set = {
+  shape: "brush" as "brush" | "box",
+  size: 2,
+  mcolor: "#dc2626",
+  msize: 0.5,
+  pinTable: true,
+  inkTable: true,
+  inkFade: false,
+  ink: "#f8fafc",
+};
+const FOG: Partial<Record<Tool, FogMode>> = { reveal: "reveal", dim: "dim", cover: "cover" };
+const HINTS: Record<Tool, string> = {
+  select: "<b>Select</b>: drag tokens and enemy discs. Tap a door to open or close it, a torch flame to light or snuff it.",
+  reveal: "<b>Uncover</b>: paint to show the players an area. <kbd>S</kbd> switches brush and box.",
+  dim: "<b>Dim</b>: paint to grey an area back to what the players remember (no monsters, no light).",
+  cover: "<b>Cover</b>: paint black again, as if the players never saw it.",
+  marker: "<b>Marker</b>: tap to place a numbered enemy disc; tap a disc to take it away. Move discs with Select.",
+  ping: "<b>Ping</b>: tap to ping the table, hold to leave a pin, drag to point with a fading trail. Tap a pin to take it away.",
+  draw: "<b>Draw</b>: freehand lines. Pick who sees them, whether they stay or fade, and the colour.",
+  erase: "<b>Eraser</b>: rub over lines and pins to take them away. Undo brings a whole swipe back.",
+};
+
+// ---- undo: a snapshot before each change ----
+type Snap = { tokens: Point[]; doors: boolean[]; lit: boolean[]; marks: Marks; fog: ReturnType<Renderer["snapshot"]> };
+const undoStack: Snap[] = [];
+function pushUndo(): void {
+  undoStack.push({
+    tokens: world.tokens.map((t) => ({ ...t.at })),
+    doors: world.doors.map((d) => d.open),
+    lit: [...world.lit],
+    marks: copyMarks(marks),
+    fog: renderer.snapshot(),
+  });
+  if (undoStack.length > 12) undoStack.shift();
+  updateUndo();
+}
+function undo(): void {
+  const s = undoStack.pop();
+  if (!s) return;
+  world.tokens.forEach((t, i) => (t.at = s.tokens[i] ?? t.at));
+  world.doors.forEach((d, i) => (d.open = s.doors[i] ?? d.open));
+  world.lit = s.lit;
+  marks = s.marks;
+  renderer.restore(s.fog);
+  updateUndo();
+  dirty();
+}
+function updateUndo(): void {
+  $<HTMLButtonElement>("undo").disabled = undoStack.length === 0;
+}
+
+// ---- drawing: the scene when it changes, the marks every frame while anything moves ----
+let sceneDirty = true;
 let queued = false;
-function redraw(): void {
+let hover: Point | null = null;
+let boxFrom: Point | null = null;
+const dirty = (): void => {
+  sceneDirty = true;
+  frame();
+};
+
+function frame(): void {
   if (queued) return;
   queued = true;
   requestAnimationFrame(() => {
     queued = false;
-    last = renderer.update(world);
-    renderer.drawPlayer(playerFrame, world, last.seen);
-    if (mode === "dm")
-      renderer.drawDm(
-        view,
-        world,
-        last.seen,
-        { ...opts, selected, brush: tool !== "move" && hover ? { at: hover, r: BRUSH_IN, reveal: tool === "reveal" } : null },
-        last.sights,
-      );
-    else view.getContext("2d")?.drawImage(playerFrame, 0, 0);
+    const now = performance.now();
+    if (sceneDirty) {
+      sceneDirty = false;
+      last = renderer.update(world);
+      renderer.drawPlayer(playerScene, world, last.seen);
+      renderer.drawDm(dmScene, world, last.seen, { ...opts, selected }, last.sights);
+      renderPanel();
+    }
+    // Old marks go: finished pings, faded lines, spent trails.
+    while (pings.length && now - (pings[0] as Ping).t0 > PING_MS) pings.shift();
+    for (const t of trails) t.points = t.points.filter((p) => now - p.t < TRAIL_MS);
+    for (let i = trails.length - 1; i >= 0; i--) if (!trails[i]?.points.length && trails[i] !== liveTrail) trails.splice(i, 1);
+    const before = marks.lines.length;
+    marks.lines = marks.lines.filter((l) => lineAlpha(l, now) > 0);
+    if (marks.lines.length !== before) updateUndo();
+
+    pctx.drawImage(playerScene, 0, 0);
+    drawMarks(pctx, false, now);
+    if (mode === "dm") {
+      vctx.drawImage(dmScene, 0, 0);
+      drawMarks(vctx, true, now);
+      drawCursor(vctx);
+    } else vctx.drawImage(playerFrame, 0, 0);
     sendFrame();
     calibration.refresh();
-    renderPanel();
+    const moving = pings.length > 0 || trails.length > 0 || marks.lines.some((l) => l.fadeAt !== null);
+    if (moving) frame();
   });
+}
+
+function drawMarks(c: CanvasRenderingContext2D, dm: boolean, now: number): void {
+  for (const l of marks.lines) if (dm || l.table) drawLine(c, l, now, dm);
+  for (const m of marks.markers) {
+    const seen = !!last && renderer.partySees(world, last.segs, last.srcs, m.at);
+    if (dm || seen) drawMarker(c, m, dm, seen);
+  }
+  for (const p of marks.pins) if (dm || p.table) drawPin(c, p, dm);
+  for (const t of trails) if (dm || t.table) drawTrail(c, t, now);
+  for (const p of pings) if (dm || p.table) drawPing(c, p, now);
+}
+
+function drawCursor(c: CanvasRenderingContext2D): void {
+  const fog = FOG[tool];
+  c.save();
+  if (fog && set.shape === "box" && boxFrom && hover) {
+    const b = squares(boxFrom, hover);
+    c.fillStyle = fog === "reveal" ? "rgba(250,204,21,0.2)" : "rgba(30,30,60,0.35)";
+    c.fillRect(b.x0 * PPI, b.y0 * PPI, (b.x1 - b.x0) * PPI, (b.y1 - b.y0) * PPI);
+    c.setLineDash([6, 5]);
+    c.lineWidth = 2.5;
+    c.strokeStyle = fog === "reveal" ? "#facc15" : "#e2e8f0";
+    c.strokeRect(b.x0 * PPI, b.y0 * PPI, (b.x1 - b.x0) * PPI, (b.y1 - b.y0) * PPI);
+  } else if (hover && ((fog && set.shape === "brush") || tool === "erase")) {
+    const r = tool === "erase" ? ERASE_IN : set.size / 2;
+    c.beginPath();
+    c.arc(hover.x * PPI, hover.y * PPI, r * PPI, 0, Math.PI * 2);
+    c.fillStyle = fog === "reveal" ? "rgba(250,204,21,0.18)" : "rgba(30,30,60,0.3)";
+    c.fill();
+    c.setLineDash([6, 5]);
+    c.lineWidth = 2.5;
+    c.strokeStyle = fog === "reveal" ? "#facc15" : "#e2e8f0";
+    c.stroke();
+  } else if (hover && tool === "marker") {
+    const at = snapDisc(hover, set.msize);
+    c.globalAlpha = 0.45;
+    c.beginPath();
+    c.arc(at.x * PPI, at.y * PPI, set.msize * PPI * 0.9, 0, Math.PI * 2);
+    c.fillStyle = set.mcolor;
+    c.fill();
+  }
+  c.restore();
 }
 
 function sendFrame(): void {
@@ -68,7 +212,7 @@ window.addEventListener("message", (e) => {
     popup = e.source as Window;
     updatePopupState();
     calibration.resend();
-    redraw();
+    frame();
   }
 });
 
@@ -95,103 +239,356 @@ function setMode(m: "dm" | "players"): void {
   mode = m;
   $("mode-dm").classList.toggle("on", m === "dm");
   $("mode-players").classList.toggle("on", m === "players");
-  redraw();
+  frame();
 }
 
-// ---- pointer: drag tokens, tap doors and lights ----
+// ---- geometry helpers ----
+const ERASE_IN = 0.4;
+const mapW = W / PPI;
+const mapH = H / PPI;
 function toMap(e: PointerEvent): Point {
   const r = view.getBoundingClientRect();
-  return { x: ((e.clientX - r.left) / r.width) * (renderer.w / PPI), y: ((e.clientY - r.top) / r.height) * (renderer.h / PPI) };
+  return { x: ((e.clientX - r.left) / r.width) * mapW, y: ((e.clientY - r.top) / r.height) * mapH };
 }
+/** Whole squares covering the drag from a to b. */
+function squares(a: Point, b: Point) {
+  return {
+    x0: Math.max(0, Math.floor(Math.min(a.x, b.x))),
+    y0: Math.max(0, Math.floor(Math.min(a.y, b.y))),
+    x1: Math.min(mapW, Math.ceil(Math.max(a.x, b.x))),
+    y1: Math.min(mapH, Math.ceil(Math.max(a.y, b.y))),
+  };
+}
+/** A disc's centre on the grid: Medium and Huge sit in a square's middle, Large on a corner. */
+function snapDisc(p: Point, r: number): Point {
+  const snap = (v: number) => (Math.round(r * 2) % 2 === 0 ? Math.round(v) : Math.floor(v) + 0.5);
+  return { x: Math.min(mapW - r, Math.max(r, snap(p.x))), y: Math.min(mapH - r, Math.max(r, snap(p.y))) };
+}
+const near = (a: Point, b: Point, r: number) => Math.hypot(a.x - b.x, a.y - b.y) <= r;
 
 function tokenAt(p: Point): Token | undefined {
   const visible = (t: Token) => mode === "dm" || t.side === "party" || (last?.seen.has(t.id) ?? false);
-  return [...world.tokens].reverse().find((t) => visible(t) && Math.hypot(t.at.x - p.x, t.at.y - p.y) <= t.r);
+  return [...world.tokens].reverse().find((t) => visible(t) && near(t.at, p, t.r));
 }
 
-let drag: { id: string; dx: number; dy: number; moved: boolean; start: Point; from: Point } | null = null;
+// ---- pointer ----
+type Gesture =
+  | { kind: "token"; id: string; dx: number; dy: number; moved: boolean; start: Point; from: Point }
+  | { kind: "marker"; id: number; dx: number; dy: number; moved: boolean; start: Point }
+  | { kind: "fog" }
+  | { kind: "box" }
+  | { kind: "ping"; start: Point; held: boolean; trail: Trail | null; timer: number }
+  | { kind: "draw"; line: Line }
+  | { kind: "erase"; removed: boolean };
+let g: Gesture | null = null;
+let liveTrail: Trail | null = null;
 
-let painting = false;
+function erase(p: Point): boolean {
+  const lines = marks.lines.filter((l) => !lineNear(l, p, ERASE_IN));
+  const pins = marks.pins.filter((x) => !near(x.at, p, ERASE_IN + 0.3));
+  const changed = lines.length !== marks.lines.length || pins.length !== marks.pins.length;
+  marks.lines = lines;
+  marks.pins = pins;
+  return changed;
+}
+
 view.addEventListener("pointerdown", (e) => {
+  if (mode !== "dm" && tool !== "select") setMode("dm");
   const p = toMap(e);
-  if (tool !== "move") {
-    painting = true;
-    view.setPointerCapture(e.pointerId);
-    renderer.brush(p, BRUSH_IN, tool === "reveal");
-    redraw();
+  hover = p;
+  view.setPointerCapture(e.pointerId);
+  const fog = FOG[tool];
+  if (fog) {
+    pushUndo();
+    if (set.shape === "box") {
+      boxFrom = p;
+      g = { kind: "box" };
+    } else {
+      renderer.brush(p, set.size / 2, fog);
+      g = { kind: "fog" };
+      dirty();
+    }
     return;
   }
+  if (tool === "marker") {
+    pushUndo();
+    const hit = [...marks.markers].reverse().find((m) => near(m.at, p, m.r));
+    if (hit) marks.markers = marks.markers.filter((m) => m !== hit);
+    else {
+      const n = Math.max(0, ...marks.markers.filter((m) => m.color === set.mcolor).map((m) => m.n)) + 1;
+      marks.markers.push({ id: Date.now(), at: snapDisc(p, set.msize), r: set.msize, color: set.mcolor, n });
+    }
+    frame();
+    return;
+  }
+  if (tool === "ping") {
+    const gp: Gesture = { kind: "ping", start: p, held: false, trail: null, timer: 0 };
+    gp.timer = window.setTimeout(() => {
+      // Held still: leave a pin.
+      if (g !== gp || gp.trail) return;
+      gp.held = true;
+      pushUndo();
+      marks.pins.push({ at: p, table: set.pinTable });
+      frame();
+    }, 450);
+    g = gp;
+    return;
+  }
+  if (tool === "draw") {
+    pushUndo();
+    const line: Line = { points: [p], color: set.ink, table: set.inkTable, fadeAt: null };
+    marks.lines.push(line);
+    g = { kind: "draw", line };
+    frame();
+    return;
+  }
+  if (tool === "erase") {
+    pushUndo();
+    g = { kind: "erase", removed: erase(p) };
+    frame();
+    return;
+  }
+  // Select.
   const t = tokenAt(p);
   if (t) {
     selected = t.id;
-    drag = { id: t.id, dx: t.at.x - p.x, dy: t.at.y - p.y, moved: false, start: p, from: t.at };
-    view.setPointerCapture(e.pointerId);
-    redraw();
+    g = { kind: "token", id: t.id, dx: t.at.x - p.x, dy: t.at.y - p.y, moved: false, start: p, from: t.at };
+    dirty();
+    return;
+  }
+  const m = mode === "dm" ? [...marks.markers].reverse().find((x) => near(x.at, p, x.r)) : undefined;
+  if (m) {
+    g = { kind: "marker", id: m.id, dx: m.at.x - p.x, dy: m.at.y - p.y, moved: false, start: p };
     return;
   }
   if (mode !== "dm") return;
-  // A door: tap near its middle.
-  const door = world.doors.find((d) => Math.hypot((d.a.x + d.b.x) / 2 - p.x, (d.a.y + d.b.y) / 2 - p.y) < 0.75);
+  const door = world.doors.find((d) => near({ x: (d.a.x + d.b.x) / 2, y: (d.a.y + d.b.y) / 2 }, p, 0.75));
   if (door) {
+    pushUndo();
     door.open = !door.open;
-    redraw();
+    dirty();
     return;
   }
-  const li = MAP.lights.findIndex((l) => Math.hypot(l.at.x - p.x, l.at.y - p.y) < 0.5);
+  const li = MAP.lights.findIndex((l) => near(l.at, p, 0.5));
   if (li >= 0) {
+    pushUndo();
     world.lit[li] = !world.lit[li];
-    redraw();
+    dirty();
     return;
   }
   selected = null;
-  redraw();
+  dirty();
 });
 
 view.addEventListener("pointermove", (e) => {
-  if (tool !== "move") {
-    hover = toMap(e);
-    if (!painting) redraw();
-  }
-  if (painting) {
-    renderer.brush(toMap(e), BRUSH_IN, tool === "reveal");
-    redraw();
+  const p = toMap(e);
+  hover = p;
+  if (!g) {
+    if (tool !== "select") frame();
     return;
   }
-  if (!drag) return;
-  const p = toMap(e);
-  const t = world.tokens.find((x) => x.id === drag?.id);
-  if (!t) return;
-  if (!drag.moved && Math.hypot(p.x - drag.start.x, p.y - drag.start.y) < 0.1) return;
-  drag.moved = true;
-  const maxX = renderer.w / PPI - t.r;
-  const maxY = renderer.h / PPI - t.r;
-  t.at = { x: Math.min(maxX, Math.max(t.r, p.x + drag.dx)), y: Math.min(maxY, Math.max(t.r, p.y + drag.dy)) };
-  redraw();
+  const fog = FOG[tool];
+  if (g.kind === "fog" && fog) {
+    renderer.brush(p, set.size / 2, fog);
+    dirty();
+  } else if (g.kind === "box") frame();
+  else if (g.kind === "ping") {
+    if (!g.trail && !g.held && !near(p, g.start, 0.3)) {
+      // Dragged: point with a fading trail instead.
+      g.trail = { points: [{ at: g.start, t: performance.now() }], table: set.pinTable };
+      liveTrail = g.trail;
+      trails.push(g.trail);
+    }
+    g.trail?.points.push({ at: p, t: performance.now() });
+    frame();
+  } else if (g.kind === "draw") {
+    const lastPt = g.line.points[g.line.points.length - 1] as Point;
+    if (!near(lastPt, p, 0.05)) g.line.points.push(p);
+    frame();
+  } else if (g.kind === "erase") {
+    if (erase(p)) g.removed = true;
+    frame();
+  } else if (g.kind === "token") {
+    const t = world.tokens.find((x) => x.id === (g as { id: string }).id);
+    if (!t) return;
+    if (!g.moved) {
+      if (near(p, g.start, 0.1)) return;
+      g.moved = true;
+      pushUndo();
+    }
+    t.at = { x: Math.min(mapW - t.r, Math.max(t.r, p.x + g.dx)), y: Math.min(mapH - t.r, Math.max(t.r, p.y + g.dy)) };
+    dirty();
+  } else if (g.kind === "marker") {
+    const m = marks.markers.find((x) => x.id === (g as { id: number }).id);
+    if (!m) return;
+    if (!g.moved) {
+      if (near(p, g.start, 0.1)) return;
+      g.moved = true;
+      pushUndo();
+    }
+    m.at = { x: p.x + g.dx, y: p.y + g.dy };
+    frame();
+  }
 });
 
-const endDrag = () => {
-  painting = false;
-  if (!drag) return;
-  const t = world.tokens.find((x) => x.id === drag?.id);
-  // Drop onto the square, as minis sit on a grid (Large tokens cover 2 × 2 squares, so their centre sits on a corner).
-  if (t && drag.moved) {
-    const snap = (v: number) => (t.r >= 1 ? Math.round(v) : Math.floor(v) + 0.5);
-    t.at = { x: snap(t.at.x), y: snap(t.at.y) };
-    // Dropped into solid rock: back to where it was picked up.
-    if (!onFloor(world, t)) {
-      t.at = drag.from;
-      toast("That's solid rock, so the token went back.");
+function endGesture(): void {
+  const done = g;
+  g = null;
+  if (!done) return;
+  const fog = FOG[tool];
+  if (done.kind === "box" && fog && boxFrom && hover) {
+    const b = squares(boxFrom, hover);
+    if (b.x1 > b.x0 && b.y1 > b.y0) renderer.box(b.x0, b.y0, b.x1, b.y1, fog);
+    boxFrom = null;
+    dirty();
+  } else if (done.kind === "ping") {
+    clearTimeout(done.timer);
+    liveTrail = null;
+    if (!done.trail && !done.held) {
+      // A tap: take away a pin under it, or ping.
+      const pin = marks.pins.find((x) => near(x.at, done.start, 0.5));
+      if (pin) {
+        pushUndo();
+        marks.pins = marks.pins.filter((x) => x !== pin);
+      } else pings.push({ at: done.start, t0: performance.now(), table: set.pinTable });
     }
+    frame();
+  } else if (done.kind === "draw") {
+    if (set.inkFade) done.line.fadeAt = performance.now() + 10000 - FADE_MS;
+    frame();
+  } else if (done.kind === "erase" && !done.removed) (undoStack.pop(), updateUndo());
+  else if (done.kind === "token") {
+    const t = world.tokens.find((x) => x.id === done.id);
+    // Drop onto the square, as minis sit on a grid (Large tokens cover 2 × 2 squares, so their centre sits on a corner).
+    if (t && done.moved) {
+      t.at = snapDisc(t.at, t.r);
+      if (!onFloor(world, t)) {
+        t.at = done.from;
+        toast("That's solid rock, so the token went back.");
+      }
+    }
+    dirty();
+  } else if (done.kind === "marker") {
+    const m = marks.markers.find((x) => x.id === done.id);
+    if (m && done.moved) m.at = snapDisc(m.at, m.r);
+    frame();
   }
-  drag = null;
-  redraw();
-};
-view.addEventListener("pointerup", endDrag);
-view.addEventListener("pointercancel", endDrag);
+}
+view.addEventListener("pointerup", endGesture);
+view.addEventListener("pointercancel", endGesture);
 view.addEventListener("pointerleave", () => {
+  if (g) return;
   hover = null;
-  redraw();
+  frame();
 });
+
+// ---- tool column ----
+for (const el of document.querySelectorAll<HTMLElement>("[data-icon]"))
+  el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon as IconName));
+
+function setTool(t: Tool): void {
+  tool = t;
+  for (const b of document.querySelectorAll<HTMLElement>("[data-tool]")) b.classList.toggle("on", b.dataset.tool === t);
+  $("opt-fog").hidden = !FOG[t];
+  $("opt-marker").hidden = t !== "marker";
+  $("opt-ping").hidden = t !== "ping";
+  $("opt-draw").hidden = t !== "draw";
+  $("hint").innerHTML = HINTS[t];
+  view.style.cursor = t === "select" ? "grab" : "crosshair";
+  if (t !== "select" && mode !== "dm") setMode("dm");
+  frame();
+}
+
+/** Wire a group of option buttons that share a data key, and mark the picked one. */
+function optionGroup(key: string, get: () => string, put: (v: string) => void): void {
+  const buttons = [...document.querySelectorAll<HTMLElement>(`[data-${key}]`)];
+  const attr = key.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
+  const show = () => buttons.forEach((b) => b.classList.toggle("on", b.dataset[attr] === get()));
+  for (const b of buttons)
+    b.addEventListener("click", () => {
+      put(b.dataset[attr] ?? "");
+      show();
+      frame();
+    });
+  show();
+}
+optionGroup(
+  "shape",
+  () => set.shape,
+  (v) => (set.shape = v as "brush" | "box"),
+);
+optionGroup(
+  "size",
+  () => String(set.size),
+  (v) => (set.size = Number(v)),
+);
+optionGroup(
+  "mcolor",
+  () => set.mcolor,
+  (v) => (set.mcolor = v),
+);
+optionGroup(
+  "msize",
+  () => String(set.msize),
+  (v) => (set.msize = Number(v)),
+);
+optionGroup(
+  "pin-table",
+  () => String(set.pinTable),
+  (v) => (set.pinTable = v === "true"),
+);
+optionGroup(
+  "ink-table",
+  () => String(set.inkTable),
+  (v) => (set.inkTable = v === "true"),
+);
+optionGroup(
+  "ink-fade",
+  () => String(set.inkFade),
+  (v) => (set.inkFade = v === "true"),
+);
+optionGroup(
+  "ink",
+  () => set.ink,
+  (v) => (set.ink = v),
+);
+for (const b of document.querySelectorAll<HTMLElement>("[data-tool]")) b.addEventListener("click", () => setTool(b.dataset.tool as Tool));
+$("undo").onclick = undo;
+
+const KEYS: Record<string, Tool> = { v: "select", u: "reveal", g: "dim", c: "cover", m: "marker", p: "ping", d: "draw", e: "erase" };
+window.addEventListener("keydown", (e) => {
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || document.querySelector("dialog[open]")) return;
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && k === "z") {
+    e.preventDefault();
+    undo();
+    return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (k === "s" && FOG[tool]) {
+    set.shape = set.shape === "brush" ? "box" : "brush";
+    document.querySelectorAll<HTMLElement>("[data-shape]").forEach((b) => b.classList.toggle("on", b.dataset.shape === set.shape));
+    frame();
+    return;
+  }
+  const t = KEYS[k];
+  if (t) setTool(t);
+});
+
+// ---- fit the map to the screen ----
+const stage = $("stage");
+function fit(): void {
+  if (window.innerWidth <= 900) {
+    view.style.width = "";
+    view.style.height = "";
+    return;
+  }
+  const s = Math.min(stage.clientWidth / W, stage.clientHeight / H);
+  view.style.width = `${Math.floor(W * s)}px`;
+  view.style.height = `${Math.floor(H * s)}px`;
+}
+new ResizeObserver(fit).observe(stage);
+window.addEventListener("resize", fit);
 
 // ---- side panel ----
 function renderPanel(): void {
@@ -231,17 +628,17 @@ function renderPanel(): void {
     box.innerHTML = `<h3>${t.name}</h3><label>Carrying <select id="carry">${carry}</select></label><label>Darkvision <select id="dv">${dv}</select></label>`;
     $<HTMLSelectElement>("carry").onchange = (e) => {
       t.carry = (e.target as HTMLSelectElement).value as Carry;
-      redraw();
+      dirty();
     };
     $<HTMLSelectElement>("dv").onchange = (e) => {
       t.darkvisionFt = Number((e.target as HTMLSelectElement).value);
-      redraw();
+      dirty();
     };
   } else {
     box.innerHTML = `<h3>${t.name}</h3><label class="check"><input type="checkbox" id="hide" ${t.hidden ? "checked" : ""}> Hidden from players</label><p class="hint">Players see a monster only when one of the party has a clear line to it and it is in light or in their darkvision.</p>`;
     $<HTMLInputElement>("hide").onchange = (e) => {
       t.hidden = (e.target as HTMLInputElement).checked;
-      redraw();
+      dirty();
     };
   }
 }
@@ -250,19 +647,19 @@ $("tokens").addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-id]");
   if (!b) return;
   selected = b.dataset.id ?? null;
-  redraw();
+  dirty();
 });
 
-// ---- toolbar ----
+// ---- header and table options ----
 $("open-players").onclick = openPlayers;
 $("mode-dm").onclick = () => setMode("dm");
 $("mode-players").onclick = () => setMode("players");
-const toggle = (id: string, get: () => boolean, set: (v: boolean) => void) => {
+const toggle = (id: string, get: () => boolean, put: (v: boolean) => void) => {
   const el = $<HTMLInputElement>(id);
   el.checked = get();
   el.onchange = () => {
-    set(el.checked);
-    redraw();
+    put(el.checked);
+    dirty();
   };
 };
 toggle(
@@ -291,26 +688,20 @@ toggle(
   (v) => (opts.showSight = v),
 );
 $("reset-fog").onclick = () => {
+  pushUndo();
   renderer.resetFog();
-  redraw();
-  toast("Fog reset: everything you revealed is hidden again, and the players' memory is cleared.");
+  dirty();
+  toast("Fog reset: everything you uncovered is hidden again, and the players' memory is cleared. Undo brings it back.");
 };
 $("reset-all").onclick = () => {
   world = { ...fresh(), daylight: world.daylight, sightOn: world.sightOn };
+  marks = emptyMarks();
+  undoStack.length = 0;
+  updateUndo();
   selected = null;
   renderer.resetFog();
-  redraw();
+  dirty();
 };
-
-function setTool(t: typeof tool): void {
-  tool = t;
-  for (const k of ["move", "reveal", "cover"] as const) $(`tool-${k}`).classList.toggle("on", k === t);
-  view.classList.toggle("paint", t !== "move");
-  if (t !== "move" && mode !== "dm") setMode("dm");
-}
-$("tool-move").onclick = () => setTool("move");
-$("tool-reveal").onclick = () => setTool("reveal");
-$("tool-cover").onclick = () => setTool("cover");
 
 const calibration = setupCalibration({
   mapCanvas: () => playerFrame,
@@ -330,4 +721,7 @@ function toast(text: string): void {
 }
 
 window.addEventListener("beforeunload", () => popup?.close());
-redraw();
+setTool("select");
+updateUndo();
+fit();
+dirty();
