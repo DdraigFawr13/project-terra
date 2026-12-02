@@ -189,7 +189,7 @@ export function createTableScene(stage: HTMLElement): TableScene {
   const frame = q<HTMLElement>(".cal-frame");
   const warp = q<HTMLCanvasElement>(".warp");
   const handles = [...stage.querySelectorAll<HTMLElement>(".handle")];
-  const TEX_PX = 16;
+  const TEX_PX = 28;
   top.appendChild(tableTexture(TEX_PX));
 
   let proj = randomProjector();
