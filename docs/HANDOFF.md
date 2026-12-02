@@ -8,6 +8,7 @@ Building toward session 1 ([PLAN.md](PLAN.md)). Everything before the rehearsal 
 
 ## Just done
 
+- 2026-12-02: browser demo for showing Terra without installing (`web-demo/`, PR #69, live at https://project-terra-demo.vercel.app, Vercel project `project-terra-demo`): one dungeon, lighting, sight, brushes, player pop-up, calibration demo. Reuses `src/core`; app unchanged.
 - 2026-11-07 and earlier: [November](archive/handoff-2026-11.md), [October](archive/handoff-2026-10.md). Latest: wall lines toggle like doors; Sight S5 live sight merged (#53, laptop "Slowest sight update" still to read); seen-before look, centring and Setup party list awaiting Morgan's check on the table.
 
 ## Next
