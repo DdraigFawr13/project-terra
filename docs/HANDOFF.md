@@ -8,7 +8,7 @@ Building toward session 1 ([PLAN.md](PLAN.md)). Everything before the rehearsal 
 
 ## Just done
 
-- 2026-12-15: master instructions synced v4.3.0 → v10.5.0 (branch `claude/project-thread-gqz7tn`): 73 synced files, new rules (WS-09, WS-10, CTX-07, VER-10, VER-11, GIT-08, SAFE-06, CI-07), `docs/CLAUDE-PROJECT.md`, `docs/DATA-SOURCES.md`, first-deploy security record for the web demo (`docs/security/first-deploy.md`, approved by Morgan 2026-12-15).
+- 2026-12-15: master instructions synced v4.3.0 → v10.5.0 (merged from branch `claude/project-thread-gqz7tn`, Morgan approved): 73 synced files, new rules (WS-09, WS-10, CTX-07, VER-10, VER-11, GIT-08, SAFE-06, CI-07), `docs/CLAUDE-PROJECT.md`, `docs/DATA-SOURCES.md`, first-deploy security record for the web demo (`docs/security/first-deploy.md`, approved by Morgan 2026-12-15).
 - 2026-12-02: browser demo (`web-demo/`, PRs #69–#75, live at https://project-terra-demo.vercel.app, Vercel builds production from `main`); details in [December](archive/handoff-2026-12.md).
 - 2026-11-07 and earlier: [December](archive/handoff-2026-12.md), [November](archive/handoff-2026-11.md), [October](archive/handoff-2026-10.md). Latest: wall lines toggle like doors; Sight S5 live sight merged (#53, laptop "Slowest sight update" still to read); seen-before look, centring and Setup party list awaiting Morgan's check on the table.
 
