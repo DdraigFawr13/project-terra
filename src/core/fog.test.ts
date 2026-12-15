@@ -61,7 +61,12 @@ test("reveal makes an area seen; hide and 'party moves on' leave it explored; co
 
 test("baked fog reads the same as the ops it came from, at every cell, and saves and loads unchanged", () => {
   const bounds = { x: -1, y: -1, width: 4, height: 3 };
-  const coord = fc.integer({ min: -150, max: 350 }).map((n) => n / 100);
+  // -0 kept in the inputs: it passes integer checks but JSON saves it as 0 (LESSONS).
+  const coord = fc.oneof(
+    fc.constant(-0),
+    fc.integer({ min: -150, max: 350 }).map((n) => n / 100),
+  );
+  const corner = fc.oneof(fc.constant(-0), fc.integer({ min: -2, max: 3 }));
   const point = fc.record({ x: coord, y: coord });
   const mode = fc.constantFrom("reveal" as const, "hide" as const, "cover" as const);
   const op: fc.Arbitrary<FogOp> = fc.oneof(
@@ -75,8 +80,8 @@ test("baked fog reads the same as the ops it came from, at every cell, and saves
     fc.record({
       kind: fc.constant("box" as const),
       mode,
-      x: fc.integer({ min: -2, max: 3 }),
-      y: fc.integer({ min: -2, max: 3 }),
+      x: corner,
+      y: corner,
       width: fc.integer({ min: 1, max: 4 }),
       height: fc.integer({ min: 1, max: 4 }),
     }),
@@ -94,6 +99,11 @@ test("baked fog reads the same as the ops it came from, at every cell, and saves
           assert.equal(fogAt([again], p), fogAt([...before, ...after], p));
         }
       assert.deepEqual(parseFogOp(JSON.parse(JSON.stringify(base))), base);
+      // Every op, -0 included, reads back the same after a save.
+      for (const o of [...before, ...after]) {
+        const read = parseFogOp(o);
+        assert.deepEqual(parseFogOp(JSON.parse(JSON.stringify(read))), read);
+      }
     }),
     { numRuns: 30 },
   );

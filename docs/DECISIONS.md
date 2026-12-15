@@ -4,7 +4,7 @@ Settled rules for this project. Not a changelog: an entry stays while the rule i
 
 All entries up to D-017 were approved by Morgan in the planning forms on 2026-10-27/28 (links in HANDOFF.md).
 
-## D-001 A Windows desktop app built with Electron and TypeScript
+## D-001 An Electron desktop app in TypeScript (the DM laptop runs Linux, D-049)
 
 - **Status:** Accepted (2026-10-28). The laptop's system changed by D-049: Linux, not Windows.
 - **Decision:** Project Terra is an Electron app written in TypeScript. Morgan starts it by double-clicking a program on a Windows laptop. It works offline and uses no paid services. Step 1 drew with Canvas 2D; maps and fog are Canvas 2D too; the step 5 speed measurement kept Canvas 2D, without PixiJS (D-024, D-025).
@@ -453,3 +453,9 @@ All entries up to D-017 were approved by Morgan in the planning forms on 2026-10
   2. The launcher starts the app through XWayland (`--ozone-platform=x11`). The install makes `release/linux-unpacked/chrome-sandbox` root-owned with mode 4755 through `sudo` (added 2026-11-06): Ubuntu restricts unprivileged user namespaces, so Electron needs the setuid helper, and the app-grid launch aborted without it.
   3. The Windows zip workflow stays for Morgan's Windows PC; nothing in the app is Windows-only.
 - **Why:** Morgan set the laptop up with Linux. Native Wayland ignores where an app places a window, so `setBounds` couldn't put the table window fullscreen on the projector; under XWayland it can. Building on the laptop needs no CI artifact download and keeps the private library's data on the laptop (D-010).
+
+## D-050 Dev-only advisories in the build tools are an accepted risk
+
+- **Status:** Accepted (2026-12-15), audit F7, which Morgan accepted on the form inbox: "if it can't be fixed, record the accepted risk in DECISIONS".
+- **Decision:** `npm audit fix` took the 13 advisories to 12 (11 moderate, 1 high) on 2026-12-15; the critical one (cross-spawn) is fixed. The rest come through electron-builder 26 (tar, glob, minimatch), and its newest release, 26.18.0, still carries them; npm's only fix is a downgrade to electron-builder 24.13.3, which isn't taken. The shipped app has none (`npm audit --omit=dev`: 0). Check again when electron-builder updates tar past 8.0.1.
+- **Why:** The tar advisories are about unpacking untrusted archives. electron-builder unpacks the Electron release it downloads from GitHub (not checked further here), on the laptop for `install:linux` and in the manual Windows build. A two-major downgrade of the packager risks the laptop build more than these do.

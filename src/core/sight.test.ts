@@ -204,7 +204,9 @@ test("outlines read back through parseFogOp unchanged", () => {
 });
 
 test("1,000 re-looks keep the fog list under MAX_FOG_OPS and the save round-trips", () => {
-  // A 2-inch closet, so the fallback bake (the cost of this test) covers few cells.
+  // A 4-inch map, so the fallback bake (the cost of this test) covers few cells. A token inside a closed loop looks out of
+  // it (the pillar rule), so each outline covers the whole map; the loop is there only so the scene has a blocker.
+  const small: PlacedMap = { ...map, id: "map-small", bounds: { x: 0, y: 0, width: 4, height: 4 } };
   const closet: Annotation = {
     ...emptyAnnotation(),
     walls: [
@@ -219,7 +221,12 @@ test("1,000 re-looks keep the fog list under MAX_FOG_OPS and the save round-trip
       },
     ],
   };
-  let s = step(ready(), { type: "token", id: "pc-1", at: { x: 1.5, y: 1.5 } }, closet);
+  const start = run([
+    { type: "placeMap", map: small },
+    { type: "sceneSight", id: "scene-1", sight: "on" },
+    { type: "addCharacter", character: hero },
+  ]);
+  let s = step(start, { type: "token", id: "pc-1", at: { x: 1.5, y: 1.5 } }, closet);
   let longest = 0;
   for (let k = 0; k < 1000; k++) {
     s = step(s, { type: "token", id: "pc-1", at: k % 2 ? { x: 1.5, y: 1.5 } : { x: 2.5, y: 2.5 } }, closet);

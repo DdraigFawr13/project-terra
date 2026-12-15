@@ -7,8 +7,10 @@
     "src/renderer/dm.ts",
     "src/renderer/player.ts",
     "scripts/*.mjs",
-    "e2e/*.test.mjs"
+    "e2e/*.test.mjs",
+    "web-demo/src/dm.ts",
+    "web-demo/src/player.ts"
   ],
-  "project": ["src/**/*.ts", "scripts/**/*.mjs", "e2e/**/*.mjs"],
+  "project": ["src/**/*.ts", "scripts/**/*.mjs", "e2e/**/*.mjs", "web-demo/src/**/*.ts"],
   "ignoreUnresolved": ["./fog-pack-worker.cjs"]
 }

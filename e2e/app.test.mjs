@@ -269,9 +269,12 @@ function checkerboardPng() {
   ]);
 }
 
-test("a map picture is straightened, placed, moved and undone, and is still there after a restart", async () => {
+/** The board the next two tests share: the first imports it, the second reopens the app on it. */
+let board = null;
+
+test("a map picture is straightened, placed, moved and undone, and scenes keep it", async () => {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "terra-e2e-"));
-  let { app, dm, table } = await launch(userData);
+  const { app, dm, table } = await launch(userData);
   let id;
   try {
     await dm.setInputFiles("#mapFile", { name: "board.png", mimeType: "image/png", buffer: checkerboardPng() });
@@ -686,8 +689,13 @@ test("a map picture is straightened, placed, moved and undone, and is still ther
   } finally {
     await app.close();
   }
+  board = { userData, id };
+});
 
-  ({ app, dm, table } = await launch(userData));
+test("after a restart the board is still there; fill the table, VTT import, doors and sight", async () => {
+  assert.ok(board, "needs the test above to have placed the board");
+  const { userData, id } = board;
+  const { app, dm, table } = await launch(userData);
   try {
     await table.waitForFunction(() => document.body.dataset.view === "map");
     // Reopened on Explore, the DM window still sets up the Setup tab's party roster (it once stopped here).
@@ -938,10 +946,12 @@ test("a map picture is straightened, placed, moved and undone, and is still ther
     await table.waitForFunction(() => document.body.dataset.view === "curtain");
     const sentBefore = (await liveSeen()).length;
     await dm.mouse.move(left.x, left.y, { steps: 5 });
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    assert.equal((await liveSeen()).length, sentBefore, "nothing on table:sight-live while the curtain is down");
     await dm.mouse.move(right.x, right.y, { steps: 5 });
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    // A sentinel instead of a sleep: two frames let the DM window send its last drag, a round trip from the DM window
+    // queues behind it in main, and a round trip from the table arrives after anything main sent before it.
+    await dm.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await dm.evaluate(() => window.terra.getState());
+    await table.evaluate(() => window.terra.getView());
     assert.equal((await liveSeen()).length, sentBefore, "nothing on table:sight-live while the curtain is down");
     await dm.evaluate(() => window.terra.apply({ type: "curtain", on: false }));
     await table.waitForFunction(() => document.body.dataset.view === "map");
