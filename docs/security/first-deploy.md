@@ -5,7 +5,7 @@ Written by the `security-check` skill. Status and Approved by change only from t
 Scope: the browser demo in `web-demo/`, built by Vercel from `main` and live at https://project-terra-demo.vercel.app since 2026-12-02 (deployed through Vercel's Git link, so `.ai-master.json` sets `"deploys": true`). It is static: no backend, no sign-in, no keys, no stored user data. The Electron app is not deployed publicly. The demo went live before this check existed; this record checks it after the fact.
 
 - **Date:** 2026-12-15
-- **Commit:** d59eb23 (main, d59eb23)
+- **Commit:** d59eb23 (main when checked)
 - **Status:** Pending
 - **Approved by:**
 
@@ -37,5 +37,5 @@ Checked with no finding: SEC-1 (scans clean), SEC-2 to SEC-5 (no database, route
 
 - **Severity:** low
 - **Evidence:** `web-demo/README.md:26` "## Sources and licences"
-- **Reproduction:** `ls docs/DATA-SOURCES.md` → "No such file or directory" on main.
+- **Reproduction:** on main at d59eb23, `ls docs/DATA-SOURCES.md` gave "No such file or directory".
 - **Fix or Accepted:** fixed in this PR: `docs/DATA-SOURCES.md` lists SRD 5.2, game-icons.net and Morgan's books.

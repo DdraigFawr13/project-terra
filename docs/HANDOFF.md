@@ -25,6 +25,7 @@ Building toward session 1 ([PLAN.md](PLAN.md)). Everything before the rehearsal 
 
 ## Open questions
 
+- 2026-12-15: two rounds on the [form inbox](https://claude.ai/artifact/Jfyh7bBSxmFL7cmSn1edK4) wait on Morgan: `first-deploy-1` (approve the live web demo; the record's Status changes only from that answer) and `audit-veto-2026-12-15-1` ([report](audit/2026-12-15-repo.md), 16 findings, 0 high). Then add the accepted fixes to Next.
 - Button size: Morgan thinks buttons could be a little smaller (2026-10-28), but wants to decide after trying the laptop. Keep D-023's 40 px / 56 px until then.
 - Windows SmartScreen warns on the unsigned app ("More info" → "Run anyway"). Recommended: accept for now; code signing costs money.
 - Table area: plan for a 2 × 3.5 ft board (24 × 42 in), Morgan 2026-10-29; the projected area is measured at the rehearsal. A map bigger than it is dragged under the projector (D-036; saved spots with scenes).
@@ -41,6 +42,7 @@ Building toward session 1 ([PLAN.md](PLAN.md)). Everything before the rehearsal 
 
 ## Planning pages
 
+- Form inbox: https://claude.ai/artifact/Jfyh7bBSxmFL7cmSn1edK4
 Links to every planning and walkthrough page, with Morgan's answers: [PLANNING-PAGES.md](PLANNING-PAGES.md).
 
 ## Decisions since the last plan update

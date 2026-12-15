@@ -27,4 +27,4 @@ This project is Project Terra, a projected tabletop battle map for Morgan's in-p
    - When a milestone's last slice merges, have a thread send the close-out round on the form inbox (`ledger` "Close a milestone") and list it in Waiting on you; the milestone stays open until it is answered. When a slice, milestone or phase closes, have a thread close the pages it no longer needs (`ledger` "Closing pages").
 6. Morgan works from a phone: short replies, links and taps, not terminal commands (WS-08).
 
-Links: progress page: none yet (make it with the `ledger` skill); form inbox: none yet (published on the first form, `planning-interview`).
+Links: progress page: none yet (make it with the `ledger` skill); form inbox https://claude.ai/artifact/Jfyh7bBSxmFL7cmSn1edK4.
