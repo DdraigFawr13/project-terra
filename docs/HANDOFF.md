@@ -8,7 +8,7 @@ Building toward session 1 ([PLAN.md](PLAN.md)). Everything before the rehearsal 
 
 ## Just done
 
-- 2026-12-15: master instructions synced v4.3.0 → v10.5.0 (branch `claude/project-thread-gqz7tn`): 73 synced files, new rules (WS-09, WS-10, CTX-07, VER-10, VER-11, GIT-08, SAFE-06, CI-07), `docs/CLAUDE-PROJECT.md`, `docs/DATA-SOURCES.md`, first-deploy security record for the web demo (`docs/security/first-deploy.md`, Pending Morgan's approval).
+- 2026-12-15: master instructions synced v4.3.0 → v10.5.0 (branch `claude/project-thread-gqz7tn`): 73 synced files, new rules (WS-09, WS-10, CTX-07, VER-10, VER-11, GIT-08, SAFE-06, CI-07), `docs/CLAUDE-PROJECT.md`, `docs/DATA-SOURCES.md`, first-deploy security record for the web demo (`docs/security/first-deploy.md`, approved by Morgan 2026-12-15).
 - 2026-12-02: browser demo (`web-demo/`, PRs #69–#75, live at https://project-terra-demo.vercel.app, Vercel builds production from `main`); details in [December](archive/handoff-2026-12.md).
 - 2026-11-07 and earlier: [December](archive/handoff-2026-12.md), [November](archive/handoff-2026-11.md), [October](archive/handoff-2026-10.md). Latest: wall lines toggle like doors; Sight S5 live sight merged (#53, laptop "Slowest sight update" still to read); seen-before look, centring and Setup party list awaiting Morgan's check on the table.
 
@@ -25,7 +25,7 @@ Building toward session 1 ([PLAN.md](PLAN.md)). Everything before the rehearsal 
 
 ## Open questions
 
-- 2026-12-15: two rounds on the [form inbox](https://claude.ai/artifact/Jfyh7bBSxmFL7cmSn1edK4) wait on Morgan: `first-deploy-1` (approve the live web demo; the record's Status changes only from that answer) and `audit-veto-2026-12-15-1` ([report](audit/2026-12-15-repo.md), 16 findings, 0 high). Then add the accepted fixes to Next.
+- 2026-12-15: rounds on the [form inbox](https://claude.ai/artifact/Jfyh7bBSxmFL7cmSn1edK4) for Morgan: `first-deploy-1` answered (demo approved, no CSP header) and `audit-veto-2026-12-15-1` ([report](audit/2026-12-15-repo.md), 16 findings, 0 high). Then add the accepted fixes to Next.
 - Button size: Morgan thinks buttons could be a little smaller (2026-10-28), but wants to decide after trying the laptop. Keep D-023's 40 px / 56 px until then.
 - Windows SmartScreen warns on the unsigned app ("More info" → "Run anyway"). Recommended: accept for now; code signing costs money.
 - Table area: plan for a 2 × 3.5 ft board (24 × 42 in), Morgan 2026-10-29; the projected area is measured at the rehearsal. A map bigger than it is dragged under the projector (D-036; saved spots with scenes).

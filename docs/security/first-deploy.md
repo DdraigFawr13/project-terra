@@ -6,8 +6,9 @@ Scope: the browser demo in `web-demo/`, built by Vercel from `main` and live at 
 
 - **Date:** 2026-12-15
 - **Commit:** d59eb23 (main when checked)
-- **Status:** Pending
-- **Approved by:**
+- **Status:** Approved
+- **Approved by:** https://claude.ai/artifact/Jfyh7bBSxmFL7cmSn1edK4
+- **Form collection:** first-deploy-1
 
 ## Scans
 
@@ -31,7 +32,7 @@ Checked with no finding: SEC-1 (scans clean), SEC-2 to SEC-5 (no database, route
 - **Severity:** low
 - **Evidence:** `web-demo/vercel.json:3` "\"headers\": [{ \"source\": \"/(.*)\", \"headers\": [{ \"key\": \"X-Content-Type-Options\", \"value\": \"nosniff\" }] }]"
 - **Reproduction:** none: the check never sends requests to a host that is not local, and no user text reaches the page, so there is nothing to inject. It does not block.
-- **Fix or Accepted:** proposed: add a `Content-Security-Policy` header (`default-src 'self'`, plus `img-src 'self' blob: data:` and `style-src 'self' 'unsafe-inline'` for the inline styles) in its own PR, checked on the live demo after the merge.
+- **Fix or Accepted:** Accepted: Morgan answered Disagree to the proposed fix on 2026-12-15 (no comment), so no CSP header is added. The proposal was: add a `Content-Security-Policy` header (`default-src 'self'`, plus `img-src 'self' blob: data:` and `style-src 'self' 'unsafe-inline'` for the inline styles) in its own PR, checked on the live demo after the merge.
 
 ### F2 Data sources not recorded in DATA-SOURCES.md (SEC-10)
 
