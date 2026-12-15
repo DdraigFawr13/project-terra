@@ -7,6 +7,10 @@
     {
       "id": "WEB-06",
       "reason": "Terra is an Electron app that loads its pages from the laptop's disk, not over a network, so a gzipped first-load budget measures nothing that players or Morgan wait on; start-up speed is checked on the laptop at the rehearsal instead (VER-06)."
+    },
+    {
+      "id": "CTX-07",
+      "reason": "Terra keeps its own step names (7n, 8b, 2D, S5) in branches, PRs and HANDOFF, as PLAN.md, DECISIONS and Morgan's walkthroughs already use them; Morgan chose this on 2026-12-15 (audit F15)."
     }
   ]
 }
