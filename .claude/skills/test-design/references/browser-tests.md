@@ -19,7 +19,7 @@ Read with the `test-design` skill when writing, changing or fixing browser tests
 - Read paired values in one `evaluate` (Vulcan:30).
 - Time a worker by its own clock (Vulcan:14).
 - Pause before comparing with a worker-side save (Vulcan:20).
-- Measure redrawn buttons in one `evaluateAll` (Vulcan:44).
+- Measure redrawn elements in one `page.evaluate` that both finds and measures them. `$$eval` finds the elements in one round trip and measures them in a second, so an element the app redrew in between reads 0×0 and "shown" (cladis:24, ×2, reproduced on purpose); Vulcan:44 used `evaluateAll` for the same race.
 - Tap well inside a square, not on an edge (terra:12).
 
 ## Config
@@ -27,3 +27,6 @@ Read with the `test-design` skill when writing, changing or fixing browser tests
 - Set `retries: 0` (VER-04).
 - Set an explicit per-test timeout with a margin over the local time.
 - Turn on `reuseExistingServer` only when the port is known to be free (Vulcan:54).
+- In cloud sessions, use the container's preinstalled Chromium (WEB-05 has the node-web setting); don't download browsers.
+- Pin the Playwright driver and client to one version, and rebuild a fresh environment from the final file before pushing (dfma:10).
+- Pin CI's runner image to one the pinned Playwright supports, and move them together (dfma:13).

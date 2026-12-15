@@ -5,3 +5,8 @@ release/
 # Personal library: content from Morgan's own books never goes in the repo (D-010).
 library/
 *.log
+# Secrets never go in git (SAFE-02).
+.env
+.env.*
+*.pem
+*.key

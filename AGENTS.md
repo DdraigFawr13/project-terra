@@ -9,7 +9,7 @@ Sessions on this project may not have the AI-Master-Instructions repo. Everythin
 ## Read first
 
 1. `docs/HANDOFF.md`: current state and next step.
-2. `docs/DECISIONS.md`: settled rules. Don't reopen them.
+2. `docs/DECISIONS.md`: settled rules. Read only the headings at session start (`grep '^## D-'`); open an entry when the task touches it. Don't reopen them.
 3. `docs/LESSONS.md`: entries for the area you are about to work in.
 4. `docs/PLAN.md`: the approved plan. Open the section for the current step.
 
