@@ -242,13 +242,19 @@ test("an unreadable save is kept aside and the app starts fresh", async () => {
 
 /** A PNG checkerboard of 50-pixel squares, 8 × 8, made here so the test needs no image files. */
 function checkerboardPng() {
-  const size = 400;
-  const raw = Buffer.alloc((size * 4 + 1) * size);
-  for (let y = 0; y < size; y++)
-    for (let x = 0; x < size; x++) {
-      const v = (Math.floor(x / 50) + Math.floor(y / 50)) % 2 ? 40 : 230;
-      raw.set([v, v, v, 255], y * (size * 4 + 1) + 1 + x * 4);
-    }
+  return png(400, 400, (x, y) => {
+    const v = (Math.floor(x / 50) + Math.floor(y / 50)) % 2 ? 40 : 230;
+    return [v, v, v];
+  });
+}
+
+/** A handout drawn by code (D-010): top half red, bottom half blue, so its facing can be read from pixels. */
+const halvesPng = () => png(800, 600, (_x, y) => (y < 300 ? [220, 30, 30] : [30, 60, 220]));
+
+/** An RGBA PNG of `width` × `height`, each pixel's colour from `rgb`. */
+function png(width, height, rgb) {
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) raw.set([...rgb(x, y), 255], y * (width * 4 + 1) + 1 + x * 4);
   const chunk = (type, data) => {
     const head = Buffer.alloc(8);
     head.writeUInt32BE(data.length);
@@ -258,8 +264,8 @@ function checkerboardPng() {
     return Buffer.concat([head, data, crc]);
   };
   const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(size, 0);
-  ihdr.writeUInt32BE(size, 4);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
   ihdr.set([8, 6, 0, 0, 0], 8);
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -268,6 +274,204 @@ function checkerboardPng() {
     chunk("IEND", Buffer.alloc(0)),
   ]);
 }
+
+/**
+ * Where a canvas shows red and blue (a halves handout): the centre of each colour's pixels as fractions of the canvas,
+ * and how bright a small block at (bx, by) is, on average.
+ */
+const handoutPixels = (page, id, block = { x: 0.6, y: 0.89 }) =>
+  page.evaluate(
+    ([canvasId, b]) => {
+      const c = document.getElementById(canvasId);
+      const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+      const red = { x: 0, y: 0, n: 0 };
+      const blue = { x: 0, y: 0, n: 0 };
+      for (let i = 0; i < d.length; i += 4) {
+        const [r, g, bl] = [d[i], d[i + 1], d[i + 2]];
+        const at = r > 150 && g < 80 && bl < 80 ? red : bl > 150 && r < 80 ? blue : null;
+        if (!at) continue;
+        at.x += (i / 4) % c.width;
+        at.y += Math.floor(i / 4 / c.width);
+        at.n++;
+      }
+      const mid = (a) => (a.n ? { x: a.x / a.n / c.width, y: a.y / a.n / c.height } : null);
+      let sum = 0;
+      const [cx, cy] = [Math.round(b.x * c.width), Math.round(b.y * c.height)];
+      for (let y = cy - 4; y <= cy + 4; y++)
+        for (let x = cx - 4; x <= cx + 4; x++) {
+          const j = (y * c.width + x) * 4;
+          sum += (d[j] + d[j + 1] + d[j + 2]) / 3;
+        }
+      return { red: mid(red), blue: mid(blue), block: sum / 81 };
+    },
+    [id, block],
+  );
+
+test("handouts: prepare, show, flip, close", async () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "terra-e2e-"));
+  let { app, dm, table, errors } = await launch(userData, LAPTOP);
+  const state = () => dm.evaluate(() => window.terra.getState());
+  const loads = (src) =>
+    table.evaluate(
+      (u) =>
+        new Promise((resolve) => {
+          const img = new Image();
+          img.onload = () => resolve(true);
+          img.onerror = () => resolve(false);
+          img.src = u;
+        }),
+      src,
+    );
+  let letter;
+  try {
+    // A map on the table, all uncovered, so the dim behind a handout shows.
+    await dm.setInputFiles("#mapFile", { name: "board.png", mimeType: "image/png", buffer: checkerboardPng() });
+    await dm.waitForSelector("#importer:not([hidden])");
+    await dm.click("#importFill");
+    await until(dm, async () => !!(await window.terra.getState()).map);
+    await dm.evaluate(() => window.terra.apply({ type: "fog", op: { kind: "revealAll" } }));
+    await dm.evaluate(() => window.terra.apply({ type: "curtain", on: false }));
+    await table.waitForFunction(() => document.body.dataset.view === "map");
+    // No handouts yet: no section in Explore (D-046 item 1).
+    await dm.click("[role='tab'][data-tab='explore']");
+    assert.equal(await dm.locator("#handoutsPanel").isVisible(), false);
+
+    // J1 Prepare: the scene's ⋯ menu, Handouts…, Add handout… with a picture; renamed with its pencil.
+    await dm.click("[role='tab'][data-tab='setup']");
+    await dm.click("#sceneList .entry.current .icon");
+    await dm.click(".scene-handouts");
+    await dm.setInputFiles("#handoutFile", { name: "letter.png", mimeType: "image/png", buffer: halvesPng() });
+    await dm.locator("#handoutList .entry").first().waitFor();
+    assert.deepEqual(await dm.locator("#handoutList .scene-name").allTextContents(), ["letter"]);
+    await dm.click(".handout-rename");
+    await dm.fill("#handoutList input", "Letter from the mayor");
+    await dm.press("#handoutList input", "Enter");
+    await until(dm, async () => (await window.terra.getState()).scenes[0].handouts[0]?.name === "Letter from the mayor");
+    // A refused file says so and adds nothing.
+    await dm.setInputFiles("#handoutFile", { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not a picture") });
+    await dm.locator("#handoutList + * + * + .hint.alert, .pop .hint.alert").first().waitFor();
+    // A second handout, then removed with a hold of its bin.
+    await dm.setInputFiles("#handoutFile", { name: "spare.png", mimeType: "image/png", buffer: checkerboardPng() });
+    await dm.locator("#handoutList .entry:nth-child(2)").waitFor();
+    const bin = await dm.locator("#handoutList .entry:nth-child(2) .handout-remove").boundingBox();
+    await dm.mouse.move(bin.x + bin.width / 2, bin.y + bin.height / 2);
+    await dm.mouse.down();
+    await dm.waitForTimeout(650);
+    await dm.mouse.up();
+    await until(dm, async () => (await window.terra.getState()).scenes[0].handouts.length === 1);
+    await dm.keyboard.press("Escape");
+    // Another scene with its own handout, for Other scenes… (J7).
+    await dm.evaluate(() => window.terra.apply({ type: "addScene", name: "Inn" }));
+    await until(dm, async () => (await window.terra.getState()).scenes.length === 2);
+    const scrap = await dm.evaluate((bytes) => window.terra.savePicture(new Uint8Array(bytes)), [...halvesPng()]);
+    await dm.evaluate((p) => window.terra.apply({ type: "addHandout", scene: "scene-2", name: "Map scrap", picture: p }), scrap);
+    await dm.evaluate(() => window.terra.apply({ type: "switchScene", id: "scene-1" }));
+    await dm.evaluate(() => window.terra.apply({ type: "curtain", on: false }));
+    letter = (await state()).scenes[0].handouts[0].picture;
+    await dm.evaluate(() => window.terra.apply({ type: "showHandout", scene: "scene-1", id: "h-1" }));
+    await until(table, async () => !!(await window.terra.getView()).handout);
+  } finally {
+    await app.close();
+  }
+
+  ({ app, dm, table, errors } = await launch(userData, LAPTOP));
+  try {
+    // J6: still listed after a restart, and nothing showing.
+    await table.waitForFunction(() => document.body.dataset.view === "map");
+    let s = await state();
+    assert.equal(s.handout, null);
+    assert.deepEqual(
+      s.scenes.map((sc) => sc.handouts.map((h) => h.name)),
+      [["Letter from the mayor"], ["Map scrap"]],
+    );
+    // J4: nothing early. The table can't load a handout's picture before Show.
+    const view = await table.evaluate(() => window.terra.getView());
+    assert.equal(view.handout, null);
+    assert.ok(!JSON.stringify(view).includes("mayor"));
+    assert.equal(await loads(`terra-curtain://${letter}/?a`), false);
+    const before = await handoutPixels(table, "layer");
+    assert.ok(before.block > 20, `the map behind should be lit, was ${before.block}`);
+
+    // J2 Show: one tap on its row in Explore's Handouts section.
+    await dm.click("[role='tab'][data-tab='explore']");
+    await dm.click("#handoutsPanel .handout-row[data-id='h-1'] .who");
+    await until(table, async () => !!(await window.terra.getView()).handout);
+    assert.ok(!JSON.stringify(await table.evaluate(() => window.terra.getView())).includes("mayor"));
+    assert.equal(await loads(`terra-curtain://${letter}/?b`), true);
+    const scrapPic = (await state()).scenes[1].handouts[0].picture;
+    assert.equal(await loads(`terra-curtain://${scrapPic}/?b`), false);
+    await until(table, () => {
+      const c = document.getElementById("layer");
+      const d = c.getContext("2d").getImageData(c.width / 2, c.height / 4, 1, 1).data;
+      return d[0] > 150 && d[2] < 80;
+    });
+    let px = await handoutPixels(table, "layer");
+    assert.ok(px.red.y < px.blue.y, "facing the near side: red on top");
+    assert.ok(Math.abs(px.red.x - 0.5) < 0.05 && Math.abs((px.red.y + px.blue.y) / 2 - 0.5) < 0.05, "centred");
+    assert.ok(px.block <= before.block / 2, `the map behind at most half as bright: ${px.block} of ${before.block}`);
+    // The DM's thumbnail shows it too, and the Showing bar names it.
+    await until(dm, () => {
+      const c = document.getElementById("tablePreview");
+      const d = c.getContext("2d").getImageData(c.width / 2, c.height / 3, 1, 1).data;
+      return d[0] > 150 && d[2] < 80;
+    });
+    assert.match(await dm.textContent("#handoutBar"), /Letter from the mayor/);
+
+    // J3 Flip, then Turn: half round, then a quarter clockwise (D-050).
+    await dm.click("#handoutFlip");
+    await until(table, async () => (await window.terra.getView()).handout?.turn === 2);
+    await until(table, () => {
+      const c = document.getElementById("layer");
+      return c.getContext("2d").getImageData(c.width / 2, (c.height * 3) / 4, 1, 1).data[0] > 150;
+    });
+    px = await handoutPixels(table, "layer");
+    assert.ok(px.red.y > px.blue.y, "flipped: red at the bottom");
+    await dm.click("#handoutTurn");
+    await until(table, async () => (await window.terra.getView()).handout?.turn === 3);
+    await until(table, () => {
+      const c = document.getElementById("layer");
+      return c.getContext("2d").getImageData(c.width / 2 - 40, c.height / 2, 1, 1).data[0] > 150;
+    });
+    px = await handoutPixels(table, "layer");
+    // Three quarters clockwise from facing the near side: the picture's top (red) is at the left.
+    assert.ok(px.red.x < px.blue.x && Math.abs(px.red.y - px.blue.y) < 0.02, "turned: red on the left");
+
+    // J5: B's black curtain hides it; lifting brings it back. The bar says so meanwhile.
+    await dm.evaluate(() => document.activeElement.blur());
+    await dm.keyboard.press("b");
+    await until(table, async () => (await window.terra.getView()).handout === null);
+    assert.match(await dm.textContent("#handoutBar"), /Hidden by the curtain/);
+    await dm.keyboard.press("b");
+    await until(table, async () => (await window.terra.getView()).handout !== null);
+
+    // An undo of a map change leaves the handout shown and turned (outside undo).
+    await dm.evaluate(() => window.terra.apply({ type: "placePin", x: 1, y: 1, table: false }));
+    await dm.evaluate(() => document.activeElement.blur());
+    await dm.keyboard.press("Control+z");
+    await until(dm, async () => (await window.terra.getState()).map.pins.length === 0);
+    s = await state();
+    assert.deepEqual([s.handout, s.handoutTurn], [{ scene: "scene-1", id: "h-1" }, 3]);
+
+    // J7 Other scenes…: the Inn's scrap, with no file picker.
+    await dm.click("#handoutOthers");
+    await dm.click(".pop .scene-choice[data-id='h-3']");
+    await until(table, async (p) => (await window.terra.getView()).handout?.picture === p, scrapPic);
+    assert.equal(await loads(`terra-curtain://${letter}/?c`), false);
+    // Close takes it off, and the picture can't be loaded again.
+    await dm.click("#handoutClose");
+    await until(table, async () => (await window.terra.getView()).handout === null);
+    assert.equal(await loads(`terra-curtain://${scrapPic}/?c`), false);
+    assert.ok(await dm.locator("#handoutBar").isHidden());
+    // A scene switch closes one that shows.
+    await dm.click("#handoutsPanel .handout-row[data-id='h-1'] .who");
+    await until(dm, async () => !!(await window.terra.getState()).handout);
+    await dm.evaluate(() => window.terra.apply({ type: "switchScene", id: "scene-2" }));
+    await until(dm, async () => (await window.terra.getState()).handout === null);
+    assert.deepEqual(errors, []);
+  } finally {
+    await app.close();
+  }
+});
 
 /** The board the next two tests share: the first imports it, the second reopens the app on it. */
 let board = null;

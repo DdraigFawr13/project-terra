@@ -1,6 +1,6 @@
 # Handoff
 
-Updated: 2026-12-15. A fresh session must be able to continue from this file alone. Keep it to 60 lines; finished entries move to `docs/archive/`.
+Updated: 2026-12-16. A fresh session must be able to continue from this file alone. Keep it to 60 lines; finished entries move to `docs/archive/`.
 
 ## Phase
 
@@ -8,7 +8,7 @@ Toward session 1 ([PLAN.md](PLAN.md)). Merged: steps 1–7m, map annotation 2A�
 
 ## Just done
 
-- 2026-12-16: H1 picture handouts mock-up ([page](https://claude.ai/artifact/8N5eaZgcviqJj5NPBTsd1Z)), approved by Morgan in chat 2026-12-16 ("Approved as recommended"). Prep sits in each scene's ⋯ menu (Handouts…, beside Curtain); the Showing bar overlays the thumbnail's bottom so nothing moves; Turn (quarter turn) added beside Flip at Morgan's request (spec and D-050 item 2 updated). Next: a fresh session builds H1 from the spec and this mock-up (WS-02). Mock-up scripts: project files `handouts-planning/mockup-scripts/`.
+- 2026-12-16: H1 picture handouts merged (D-050, PLAN 8d; Morgan approved the PR on a decision card, walkthrough https://claude.ai/artifact/Cfzm3RB92PNXvNHghdNWRG): prep in each scene's ⋯ menu (Handouts…), a Handouts section in Explore once any scene has one (Other scenes… for the rest), the Showing bar over the thumbnail (Flip, Turn, Close), save version 19, the table may load only the shown picture. Mock-up ([page](https://claude.ai/artifact/8N5eaZgcviqJj5NPBTsd1Z)) approved 2026-12-16; spec J3's expected pixels corrected (left, not right, after Flip then Turn). Next: Morgan tries it on the laptop (rerun `npm run install:linux`), J8's photos at the rehearsal. H2 waits for Story tools and Morgan's answer on DM notes.
 - 2026-12-15: master instructions synced v4.3.0 → v10.5.0 (#76) and a repo audit (#77, all 16 fixes accepted); details in [December](archive/handoff-2026-12.md).
 - 2026-12-02: browser demo (`web-demo/`, #69–#75, https://project-terra-demo.vercel.app, built by Vercel from `main`).
 - 2026-11-07 and earlier: [December](archive/handoff-2026-12.md), [November](archive/handoff-2026-11.md), [October](archive/handoff-2026-10.md).

@@ -34,7 +34,7 @@ Each step ends with something Morgan tests. A step is done when its tests pass a
 8. **Rehearsal.** A full dry run of Thundertree at home, following [REHEARSAL.md](REHEARSAL.md): each part has a pass line and the photo that proves it. Anything that fails is hidden for session 1, not redesigned (D-037). Step 7o is judged in the same photos.
 8b. **Fewer drags (D-046, Batch 3).** Right after the rehearsal; if session 1 is ready first, it waits until after: hold a disc to lift and move its whole colour; Place party in one tap; legendary action pips; a fading laser trail with Ping. Morgan tests: a mock round on the laptop.
 8c. **Sight (D-047).** Built while waiting for the rehearsal, Off by default, rehearsal fixes first. Five slices in [specs/sight.md](specs/sight.md): S1 faster wall check and doors; S2 sight follows tokens; S3 hidden enemies; S4 dark scenes; S5 live while dragging, only if the laptop's slowest sight update is under 8 ms. Morgan tests each slice as the spec says.
-8d. **Handouts H1 (D-050).** Picture handouts from [specs/handouts.md](specs/handouts.md), built before session 1 without delaying the rehearsal; starts with a mock-up. Morgan tests: show a letter, flip it, show one from another scene, close; a table photo from a player's seat at the rehearsal.
+8d. **Handouts H1 (D-050).** Picture handouts from [specs/handouts.md](specs/handouts.md), built before session 1 without delaying the rehearsal; mock-up approved 2026-12-16; built 2026-12-16, awaiting Morgan's check on the table. Morgan tests: show a letter, flip it, show one from another scene, close; a table photo from a player's seat at the rehearsal.
 
 ## After session 1, in order
 

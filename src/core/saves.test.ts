@@ -51,7 +51,16 @@ test("a save is described by its map, discs, round and party", () => {
     ...placed,
     scenes: [
       ...placed.scenes,
-      { id: "scene-2", name: "", removed: false, parked: null, curtain: { kind: "black" as const }, ready: null, sight: "off" as const },
+      {
+        id: "scene-2",
+        name: "",
+        removed: false,
+        parked: null,
+        curtain: { kind: "black" as const },
+        ready: null,
+        sight: "off" as const,
+        handouts: [],
+      },
     ],
   };
   assert.equal(describeSave(scenes, null), "a map, 1 disc, round 3, 1 character, 2 scenes");

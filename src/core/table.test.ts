@@ -17,6 +17,8 @@ import {
   partyToPlace,
   playerViewOf,
   discSeen,
+  handoutOf,
+  MAX_HANDOUTS,
   newTable,
   sceneTitle,
   coverOf,
@@ -137,6 +139,7 @@ test("the table window gets only the player view: no map name, the calibration f
     cover: null,
     party: null,
     tokens: [],
+    handout: null,
   });
   assert.equal(playerViewOf(s, "window").calibration, null);
   assert.ok(!JSON.stringify(playerViewOf(s, "display:7")).includes("Secret"));
@@ -361,6 +364,14 @@ test("the same commands give the same state, and any state saves and loads uncha
     }),
     fc.record({ type: fc.constant("party"), at: fc.oneof(fc.constant(null), anyValue, fc.record({ x: anyValue, y: anyValue })) }),
     fc.record({
+      type: fc.constantFrom("addHandout", "renameHandout", "removeHandout", "showHandout", "closeHandout"),
+      scene: fc.constantFrom("scene-1", "scene-2", "x"),
+      id: fc.constantFrom("h-1", "h-2", "h-01", "x"),
+      name: fc.oneof(fc.string(), anyValue),
+      picture: fc.constantFrom("pic-0123abcd", "pic-x"),
+    }),
+    fc.record({ type: fc.constant("turnHandout"), turn: fc.oneof(anyValue, fc.constantFrom(-0, 1, 3, 4)) }),
+    fc.record({
       type: fc.constant("fog"),
       op: fc.oneof(
         anyValue,
@@ -378,7 +389,8 @@ test("the same commands give the same state, and any state saves and loads uncha
     fc.property(fc.array(command, { maxLength: 40 }), (commands: unknown[]) => {
       const s = run(commands);
       assert.deepEqual(run(commands), s);
-      assert.deepEqual(parseSave(serialize(s)), { ok: true, state: s });
+      // A restart starts with no handout showing (D-050); everything else loads back unchanged.
+      assert.deepEqual(parseSave(serialize(s)), { ok: true, state: { ...s, handout: null } });
     }),
   );
 });
@@ -400,7 +412,7 @@ test("older saves upgrade; unreadable or unknown saves are reported, not guessed
     ok: true,
     state: { ...defaultState(), calibrations: { window: cal }, map, mapLocked: true },
   });
-  assert.equal(parseSave(JSON.stringify({ version: 19, curtain: true })).ok, false);
+  assert.equal(parseSave(JSON.stringify({ version: 20, curtain: true })).ok, false);
   assert.equal(parseSave(JSON.stringify({ curtain: true })).ok, false);
 });
 
@@ -762,7 +774,7 @@ test("saves before scenes upgrade to one scene; a damaged scene list keeps the f
   const parsed = parseSave(JSON.stringify(v12));
   assert.ok(parsed.ok);
   assert.deepEqual(parsed.state.scenes, [
-    { id: "scene-1", name: "", removed: false, parked: null, curtain: { kind: "black" }, ready: null, sight: "off" },
+    { id: "scene-1", name: "", removed: false, parked: null, curtain: { kind: "black" }, ready: null, sight: "off", handouts: [] },
   ]);
   const two = run([
     { type: "placeMap", map },
@@ -1120,4 +1132,180 @@ test("Sight setting (D-047): Off by default, kept per scene, outside Reset and u
   const back = parseSave(JSON.stringify(old));
   assert.ok(back.ok);
   assert.equal(back.state.scenes[0]!.sight, "off");
+});
+
+// ---- Handouts (D-050) ----
+
+const PIC = "pic-0123abcd";
+const prepared = () =>
+  run([
+    { type: "placeMap", map },
+    { type: "addScene", name: "Inn" },
+    { type: "addHandout", scene: "scene-1", name: "  Letter from Iarno  ", picture: PIC },
+    { type: "addHandout", scene: "scene-1", name: " ", picture: "pic-89abcdef" },
+    { type: "addHandout", scene: "scene-2", name: "Map scrap", picture: "pic-feedface" },
+    { type: "curtain", on: false },
+  ]);
+
+test("handouts (D-050): added per scene with new ids, renamed, removed; names trimmed and kept DM-only", () => {
+  let s = prepared();
+  assert.deepEqual(s.scenes[0]!.handouts, [
+    { id: "h-1", name: "Letter from Iarno", picture: PIC },
+    { id: "h-2", name: "Handout", picture: "pic-89abcdef" },
+  ]);
+  assert.equal(s.lastHandout, 3);
+  assert.equal(parseCommand({ type: "addHandout", scene: "scene-1", name: "x", picture: "../secret" }), null);
+  assert.equal(parseCommand({ type: "addHandout", scene: "scene-1", name: "x".repeat(99), picture: PIC })!.type, "addHandout");
+  s = run([{ type: "renameHandout", scene: "scene-1", id: "h-2", name: " Wanted poster " }], s);
+  assert.equal(s.scenes[0]!.handouts[1]!.name, "Wanted poster");
+  // A blank rename keeps the old name; a wrong scene changes nothing.
+  assert.equal(run([{ type: "renameHandout", scene: "scene-1", id: "h-2", name: "  " }], s), s);
+  assert.equal(run([{ type: "renameHandout", scene: "scene-2", id: "h-2", name: "x" }], s), s);
+  s = run([{ type: "removeHandout", scene: "scene-1", id: "h-1" }], s);
+  assert.deepEqual(
+    s.scenes[0]!.handouts.map((h) => h.id),
+    ["h-2"],
+  );
+  // Ids are never reused, also after a save and load that lost the removed one.
+  const back = parseSave(serialize({ ...s, lastHandout: 0 }));
+  assert.ok(back.ok && back.state.lastHandout === 3);
+  s = run([{ type: "addHandout", scene: "scene-1", name: "Note", picture: PIC }], s);
+  assert.equal(s.scenes[0]!.handouts[1]!.id, "h-4");
+  // At most MAX_HANDOUTS per scene; none for a removed scene.
+  const full = run(
+    Array.from({ length: MAX_HANDOUTS + 2 }, () => ({ type: "addHandout", scene: "scene-2", name: "n", picture: PIC })),
+    s,
+  );
+  assert.equal(full.scenes[1]!.handouts.length, MAX_HANDOUTS);
+  const gone = run(
+    [
+      { type: "switchScene", id: "scene-1" },
+      { type: "removeScene", id: "scene-2", on: true },
+      { type: "addHandout", scene: "scene-2", name: "n", picture: PIC },
+    ],
+    s,
+  );
+  assert.equal(gone.scenes[1]!.handouts.length, 1);
+  // A copied scene gets the same pictures under new ids.
+  const copied = run([{ type: "copyScene", id: "scene-1" }], s);
+  assert.deepEqual(
+    copied.scenes[1]!.handouts.map((h) => [h.id, h.picture]),
+    [
+      ["h-5", "pic-89abcdef"],
+      ["h-6", PIC],
+    ],
+  );
+  assert.equal(copied.lastHandout, 6);
+  // None of it is undoable, and Reset leaves the list alone.
+  for (const t of ["addHandout", "renameHandout", "removeHandout", "showHandout", "closeHandout", "turnHandout"] as const)
+    assert.equal(UNDOABLE.has(t), false);
+});
+
+test("handouts (D-050): shown from any scene, closed by Close, a switch, removal; Flip and Turn step the facing", () => {
+  let s = run([{ type: "showHandout", scene: "scene-2", id: "h-3" }], prepared());
+  assert.deepEqual(s.handout, { scene: "scene-2", id: "h-3" });
+  assert.deepEqual(playerViewOf(s, "window").handout, { picture: "pic-feedface", turn: 0 });
+  // Flip sends (turn + 2) % 4, Turn (turn + 1) % 4; anything else is refused.
+  s = run([{ type: "turnHandout", turn: 2 }], s);
+  s = run([{ type: "turnHandout", turn: (s.handoutTurn + 1) % 4 }], s);
+  assert.equal(handoutOf(s)!.turn, 3);
+  assert.equal(parseCommand({ type: "turnHandout", turn: 4 }), null);
+  assert.equal(parseCommand({ type: "turnHandout", turn: -0 })!.type, "turnHandout");
+  assert.equal(run([{ type: "showHandout", scene: "scene-1", id: "h-3" }], s).handout!.scene, "scene-2");
+  assert.equal(run([{ type: "closeHandout" }], s).handout, null);
+  // A switch closes it and keeps the facing, also after a save round trip.
+  const switched = run([{ type: "switchScene", id: "scene-1" }], s);
+  assert.equal(switched.handout, null);
+  assert.equal(switched.handoutTurn, 3);
+  const back = parseSave(serialize(s));
+  assert.ok(back.ok && back.state.handout === null && back.state.handoutTurn === 3);
+  // Removing the shown handout, or its scene, closes it.
+  assert.equal(run([{ type: "removeHandout", scene: "scene-2", id: "h-3" }], s).handout, null);
+  const other = run(
+    [
+      { type: "switchScene", id: "scene-1" },
+      { type: "showHandout", scene: "scene-2", id: "h-3" },
+    ],
+    s,
+  );
+  assert.ok(other.handout);
+  assert.equal(run([{ type: "removeScene", id: "scene-2", on: true }], other).handout, null);
+  assert.equal(run([{ type: "removeHandout", scene: "scene-1", id: "h-1" }], other).handout!.id, "h-3");
+});
+
+test("handouts on the table (D-050, D-002): nothing before Show, only the picture id, hidden by B and calibration only", () => {
+  const s = prepared();
+  const before = playerViewOf(s, "window");
+  assert.equal(before.handout, null);
+  assert.ok(!JSON.stringify(before).includes("Iarno"));
+  const shown = run([{ type: "showHandout", scene: "scene-1", id: "h-1" }], s);
+  assert.deepEqual(playerViewOf(shown, "window").handout, { picture: PIC, turn: 0 });
+  assert.ok(!JSON.stringify(playerViewOf(shown, "window")).includes("Iarno"));
+  // B's black curtain hides it and lifting brings it back; Show is allowed under it.
+  const b = run([{ type: "curtain", on: true }], shown);
+  assert.equal(playerViewOf(b, "window").handout, null);
+  assert.ok(run([{ type: "showHandout", scene: "scene-1", id: "h-2" }], b).handout);
+  assert.deepEqual(playerViewOf(run([{ type: "curtain", on: false }], b), "window").handout, { picture: PIC, turn: 0 });
+  assert.equal(playerViewOf(run([{ type: "calibrating", on: true }], shown), "window").handout, null);
+  // Over a scene's own curtain of every kind, the other-scene kind included.
+  const curtains = [{ kind: "black" }, { kind: "title", text: "Inn" }, { kind: "picture", id: PIC }, { kind: "scene", id: "scene-2" }];
+  for (const curtain of curtains) {
+    const c = run(
+      [
+        { type: "sceneCurtain", id: "scene-1", curtain },
+        { type: "addScene", name: "" },
+        { type: "switchScene", id: "scene-1" },
+        { type: "showHandout", scene: "scene-2", id: "h-3" },
+      ],
+      shown,
+    );
+    assert.ok(c.curtain && c.cover, curtain.kind);
+    assert.deepEqual(playerViewOf(c, "window").handout, { picture: "pic-feedface", turn: 0 }, curtain.kind);
+  }
+});
+
+test("handout saves (D-050): version 18 reads none; a bad list keeps the file aside", () => {
+  const s = prepared();
+  const old = JSON.parse(serialize(s));
+  old.version = 18;
+  for (const sc of old.scenes) delete sc.handouts;
+  delete old.handoutTurn;
+  delete old.lastHandout;
+  const back = parseSave(JSON.stringify(old));
+  assert.ok(back.ok);
+  assert.deepEqual(
+    back.state.scenes.map((x) => x.handouts),
+    [[], []],
+  );
+  assert.equal(back.state.handoutTurn, 0);
+  assert.equal(back.state.lastHandout, 0);
+  const bad = (edit: (h: Record<string, unknown>[]) => unknown) => {
+    const raw = JSON.parse(serialize(s));
+    raw.scenes[0].handouts = edit(raw.scenes[0].handouts);
+    return parseSave(JSON.stringify(raw)).ok;
+  };
+  assert.equal(
+    bad((h) => h),
+    true,
+  );
+  assert.equal(
+    bad((h) => [h[0], h[0]]),
+    false,
+  );
+  assert.equal(
+    bad((h) => [{ ...h[0], picture: "../x" }]),
+    false,
+  );
+  assert.equal(
+    bad((h) => [{ ...h[0], id: "h-0" }]),
+    false,
+  );
+  assert.equal(
+    bad(() => "x"),
+    false,
+  );
+  assert.equal(
+    bad((h) => Array.from({ length: MAX_HANDOUTS + 1 }, (_, i) => ({ ...h[0], id: `h-${i + 1}` }))),
+    false,
+  );
 });

@@ -241,6 +241,9 @@ test("the table view carries only approved fields: a new one fails here until D-
       ],
     },
     { type: "party", at: { x: 6, y: 6 } },
+    // A handout shown (D-050), with its DM-only name.
+    { type: "addHandout", scene: "scene-1", name: "Secret letter", picture: "pic-0123abcd" },
+    { type: "showHandout", scene: "scene-1", id: "h-1" },
     { type: "startFight" },
     { type: "initiative", who: "yellow", init: 15 },
     { type: "initiative", who: "pc-1", init: 10 },
@@ -258,6 +261,7 @@ test("the table view carries only approved fields: a new one fails here until D-
   const view = playerViewOf(s, "window");
   // Each list must hold an item, or its fields go unchecked.
   for (const list of [view.discs, view.tokens, view.pins, view.drawings, view.map?.fog, view.strip?.chips]) assert.ok(list?.length);
+  assert.ok(view.handout);
   walk(view, "");
   // Approved for the table (D-002). Adding a path here means checking it shows players nothing DM-only.
   const approved = [
@@ -327,6 +331,10 @@ test("the table view carries only approved fields: a new one fails here until D-
     "drawings[].points[].x",
     "drawings[].points[].y",
     "cover",
+    // Only the shown picture's id and facing, never its name (D-050).
+    "handout",
+    "handout.picture",
+    "handout.turn",
     "party",
     "party.x",
     "party.y",

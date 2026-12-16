@@ -10,6 +10,7 @@ import { initMaps } from "./dm-map.ts";
 import { initMonsters } from "./dm-monsters.ts";
 import { initParty } from "./dm-party.ts";
 import { initScenes } from "./dm-scenes.ts";
+import { initHandouts } from "./dm-handouts.ts";
 import { initQuickHp } from "./quick-hp.ts";
 import { button, el } from "./dom.ts";
 import { popover } from "./popover.ts";
@@ -140,7 +141,9 @@ function drawTablePreview(): void {
   if (!state || !status) return;
   const view = playerViewOf(state, status.surfaceKey);
   // A scene's own curtain shows in the thumbnail as it does on the table (D-039).
-  const mode = view.view === "curtain" ? (view.cover ? "cover" : null) : view.view === "idle" ? null : view.view;
+  const base = view.view === "curtain" ? (view.cover ? "cover" : null) : view.view === "idle" ? null : view.view;
+  // A handout shows in the thumbnail as on the table, on any view but calibration (D-050).
+  const mode = base ?? (view.handout ? "cover" : null);
   previewText.textContent = mode === "cover" ? "" : PREVIEW_TEXT[view.view];
   tablePreview.hidden = !mode;
   if (!mode) return;
@@ -381,11 +384,18 @@ const encounterSec = section("Encounter", $("encounterPanel"));
 // open, so looking it up by id at start-up found nothing and stopped the DM window's script.
 const rosterSlot = el("div");
 const partySec = section("Party", rosterSlot);
-const scenes = initScenes(terra, $<HTMLButtonElement>("sceneBtn"), $<HTMLButtonElement>("spotsMap"), $<HTMLButtonElement>("sightMap"));
+const handouts = initHandouts(terra);
+const scenes = initScenes(
+  terra,
+  $<HTMLButtonElement>("sceneBtn"),
+  $<HTMLButtonElement>("spotsMap"),
+  $<HTMLButtonElement>("sightMap"),
+  handouts.prep,
+);
 const panel = initPanel(
   {
     setup: [scenes.section, $("setupPanel"), partySec],
-    explore: [section("Fog", $("fogPanel")), encounterSec],
+    explore: [section("Fog", $("fogPanel")), handouts.section, encounterSec],
     fight: [encounterSec],
   },
   () => afterLayout(),

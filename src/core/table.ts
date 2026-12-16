@@ -51,7 +51,7 @@ import { mapToTable, placedExtent, type Bounds } from "./map.ts";
 export const MAX_TRAIL = 120;
 import type { Point } from "./homography.ts";
 
-const SAVE_VERSION = 18;
+const SAVE_VERSION = 19;
 /** Pins on one map at most: plenty for marks, and a stuck pen can't fill the save. */
 export const MAX_PINS = 40;
 
@@ -145,7 +145,17 @@ export type Scene = {
    * darkvision and light. Not part of `SceneContent`, so Reset leaves it alone. Saves before it read Off.
    */
   sight: Sight;
+  /** Pictures prepared for this scene, shown on the table one at a time (D-050). Not part of `SceneContent`. */
+  handouts: Handout[];
 };
+/** A handout (D-050): a picture from the picture store. `name` is DM-only, like a scene's. */
+type Handout = { id: string; name: string; picture: string };
+export const MAX_HANDOUTS = 30;
+export const MAX_HANDOUT_NAME = 60;
+/** Handout ids are `h-1` to `h-9999`, from `lastHandout`, never reused. */
+const MAX_HANDOUT_ID = 9999;
+const HANDOUT_ID = /^h-[1-9][0-9]{0,3}$/;
+const isHandoutId = (v: unknown): v is string => typeof v === "string" && HANDOUT_ID.test(v);
 const SIGHTS = ["off", "on", "dark"] as const;
 export type Sight = (typeof SIGHTS)[number];
 /** A scene's curtain: black, a title (player-facing text, shown twice, D-008), or a picture the DM chose. */
@@ -198,6 +208,12 @@ export type TableState = {
   scene: string;
   /** The highest scene id number given out, so a removed scene's id is never reused (and its undo steps never apply elsewhere). */
   lastScene: number;
+  /** The handout on the table now (D-050), closed by a restart, a scene switch or Close. */
+  handout: { scene: string; id: string } | null;
+  /** Quarter turns clockwise from facing the near long side (D-050): Flip adds 2, Turn 1. Kept for the next handout. */
+  handoutTurn: number;
+  /** The highest handout id number given out, so an id is never reused. */
+  lastHandout: number;
 };
 
 export type Command =
@@ -290,7 +306,14 @@ export type Command =
    * A fog list packed in the background (D-047 item 8): the first `count` ops of the current scene's fog, named by their
    * `fogCheck`, become `base`. Ignored when those ops have changed meanwhile.
    */
-  | { type: "packFog"; scene: string; count: number; check: string; base: FogBase };
+  | { type: "packFog"; scene: string; count: number; check: string; base: FogBase }
+  /** Handouts (D-050): prepared per scene, shown one at a time. None is undoable, like a scene's curtain. */
+  | { type: "addHandout"; scene: string; name: string; picture: string }
+  | { type: "renameHandout"; scene: string; id: string; name: string }
+  | { type: "removeHandout"; scene: string; id: string }
+  | { type: "showHandout"; scene: string; id: string }
+  | { type: "closeHandout" }
+  | { type: "turnHandout"; turn: number };
 
 /**
  * Commands the DM can take back with Undo. Switches such as the curtain, calibration drags and character cards are not
@@ -339,7 +362,16 @@ export const UNDOABLE: ReadonlySet<Command["type"]> = new Set([
 export type TableView = "curtain" | "calibrate" | "map" | "testGrid" | "idle";
 
 const BLACK: SceneCurtain = { kind: "black" };
-const FIRST_SCENE: Scene = { id: "scene-1", name: "", removed: false, parked: null, curtain: BLACK, ready: null, sight: "off" };
+const FIRST_SCENE: Scene = {
+  id: "scene-1",
+  name: "",
+  removed: false,
+  parked: null,
+  curtain: BLACK,
+  ready: null,
+  sight: "off",
+  handouts: [],
+};
 
 export function defaultState(): TableState {
   return {
@@ -360,6 +392,9 @@ export function defaultState(): TableState {
     scenes: [FIRST_SCENE],
     scene: FIRST_SCENE.id,
     lastScene: 1,
+    handout: null,
+    handoutTurn: 0,
+    lastHandout: 0,
   };
 }
 
@@ -382,6 +417,8 @@ export function newTable(s: TableState): TableState {
     flipLetters: s.flipLetters,
     party: s.party,
     lastCharacter: s.lastCharacter,
+    handoutTurn: s.handoutTurn,
+    lastHandout: s.lastHandout,
   };
 }
 
@@ -488,6 +525,8 @@ export type PlayerView = {
   party: Point | null;
   /** Under the curtain after a switch: the scene's title or picture, never its name (D-039). Null is black. */
   cover: { title: string } | { picture: string } | null;
+  /** The handout shown now (D-050): its picture's id and facing only, never its name. */
+  handout: { picture: string; turn: number } | null;
 };
 
 /** What the curtain shows now: the scene's own after a switch, else black. */
@@ -546,10 +585,24 @@ export function discSeen(map: PlacedMap, disc: Pick<Disc, "x" | "y" | "size">, s
 /** The Sight setting of the scene on the table (`onTable` gives that scene under a scene curtain). */
 export const sightOf = (state: TableState): Sight => state.scenes.find((s) => s.id === state.scene)?.sight ?? "off";
 
+/**
+ * The handout the table shows now (D-050): hidden by B's black curtain and while calibrating, shown over a scene's own
+ * curtain. Null when none is shown or its scene was removed.
+ */
+export function handoutOf(state: TableState): PlayerView["handout"] {
+  if (!state.handout || (state.curtain && !state.cover) || state.calibrating) return null;
+  const { scene, id } = state.handout;
+  const h = state.scenes.find((s) => s.id === scene && !s.removed)?.handouts.find((x) => x.id === id);
+  return h ? { picture: h.picture, turn: state.handoutTurn } : null;
+}
+
 /** The player view for the surface the table window is on now. */
 export function playerViewOf(state: TableState, surfaceKey: string): PlayerView {
-  const shown = curtainScene(state);
-  if (shown) return playerViewOf(shown, surfaceKey);
+  // From the outer state: under a scene curtain the view comes from that scene's state, which has no curtain.
+  return { ...sceneViewOf(curtainScene(state) ?? state, surfaceKey), handout: handoutOf(state) };
+}
+
+function sceneViewOf(state: TableState, surfaceKey: string): Omit<PlayerView, "handout"> {
   const m = state.map;
   const sight = sightOf(state);
   // Discs the players may see: On table, not down and, with Sight on, seen (D-047). Only these reach the turn strip.
@@ -944,9 +997,32 @@ export function parseCommand(raw: unknown): Command | null {
         ? { type: "packFog", scene: raw.scene as string, count: (raw.count as number) + 0, check: raw.check as string, base }
         : null;
     }
+    case "addHandout": {
+      const name = handoutName(raw.name);
+      const ok = isSceneId(raw.scene) && typeof raw.picture === "string" && PICTURE_ID.test(raw.picture) && name !== null;
+      return ok ? { type: "addHandout", scene: raw.scene as string, name: name || "Handout", picture: raw.picture as string } : null;
+    }
+    case "renameHandout": {
+      const name = handoutName(raw.name);
+      return isSceneId(raw.scene) && isHandoutId(raw.id) && name !== null
+        ? { type: "renameHandout", scene: raw.scene, id: raw.id, name }
+        : null;
+    }
+    case "removeHandout":
+    case "showHandout":
+      return isSceneId(raw.scene) && isHandoutId(raw.id) ? { type: raw.type, scene: raw.scene, id: raw.id } : null;
+    case "closeHandout":
+      return { type: "closeHandout" };
+    case "turnHandout":
+      return isTurns(raw.turn) ? { type: "turnHandout", turn: raw.turn + 0 } : null;
     default:
       return null;
   }
+}
+
+/** A handout name as stored (D-050): trimmed and cut to MAX_HANDOUT_NAME; null if not text. May be blank. */
+function handoutName(v: unknown): string | null {
+  return typeof v === "string" ? v.trim().slice(0, MAX_HANDOUT_NAME).trim() : null;
 }
 
 /** An HP change: a whole number from -999 to 999. */
@@ -994,7 +1070,8 @@ function switchTo(state: TableState, id: string): TableState {
   );
   const scenes = state.scenes.map((s) => (s.id === state.scene ? { ...s, parked: here } : s.id === id ? { ...s, parked: null } : s));
   // A character removed while this scene's fight was paused leaves its turn order now (D-027).
-  return dropMissingCharacters({ ...state, ...target.parked, scenes, scene: id, curtain: true, cover: true });
+  // Whatever made the switch, a handout shown closes (D-050); its facing stays.
+  return dropMissingCharacters({ ...state, ...target.parked, scenes, scene: id, curtain: true, cover: true, handout: null });
 }
 
 /**
@@ -1160,7 +1237,16 @@ export function apply(state: TableState, c: Command): TableState {
       if (!made) return state;
       const at = state.scenes.findIndex((s) => s.id === state.scene) + 1;
       const empty: SceneContent = { map: null, fight: null, mapLocked: false, testGrid: false };
-      const scene: Scene = { id: made.id, name: c.name, removed: false, parked: empty, curtain: BLACK, ready: null, sight: "off" };
+      const scene: Scene = {
+        id: made.id,
+        name: c.name,
+        removed: false,
+        parked: empty,
+        curtain: BLACK,
+        ready: null,
+        sight: "off",
+        handouts: [],
+      };
       const scenes = state.scenes.toSpliced(at, 0, scene);
       return switchTo({ ...state, scenes, lastScene: made.lastScene }, made.id);
     }
@@ -1184,15 +1270,21 @@ export function apply(state: TableState, c: Command): TableState {
     case "copyScene": {
       const source = state.scenes.find((s) => s.id === c.id);
       const made = newScene(state);
-      if (!source || source.removed || !made) return state;
+      const lastHandout = state.lastHandout + (source?.handouts.length ?? 0);
+      if (!source || source.removed || !made || lastHandout > MAX_HANDOUT_ID) return state;
       const name = `${sceneTitle(state, source)} copy`.slice(0, MAX_SCENE_NAME);
-      const copy = { ...source, id: made.id, name, parked: sceneContent(state, source) };
-      return { ...state, scenes: state.scenes.toSpliced(state.scenes.indexOf(source) + 1, 0, copy), lastScene: made.lastScene };
+      // The same pictures under new ids, so a handout id still names one handout (D-050).
+      const handouts = source.handouts.map((h, i) => ({ ...h, id: `h-${state.lastHandout + i + 1}` }));
+      const copy = { ...source, id: made.id, name, parked: sceneContent(state, source), handouts };
+      const scenes = state.scenes.toSpliced(state.scenes.indexOf(source) + 1, 0, copy);
+      return { ...state, scenes, lastScene: made.lastScene, lastHandout };
     }
-    case "removeScene":
-      return c.id !== state.scene && state.scenes.some((s) => s.id === c.id && s.removed !== c.on)
-        ? { ...state, scenes: state.scenes.map((s) => (s.id === c.id ? { ...s, removed: c.on } : s)) }
-        : state;
+    case "removeScene": {
+      if (c.id === state.scene || !state.scenes.some((s) => s.id === c.id && s.removed !== c.on)) return state;
+      // Removing the scene of the handout on the table closes it (D-050).
+      const handout = c.on && state.handout?.scene === c.id ? null : state.handout;
+      return { ...state, scenes: state.scenes.map((s) => (s.id === c.id ? { ...s, removed: c.on } : s)), handout };
+    }
     case "emptyRemoved":
       return state.scenes.some((s) => s.removed) ? { ...state, scenes: listedScenes(state) } : state;
     case "sceneCurtain":
@@ -1258,8 +1350,37 @@ export function apply(state: TableState, c: Command): TableState {
         fogCheck(m.fog.slice(0, c.count)) === c.check;
       return same ? { ...state, map: { ...m, fog: [b, ...m.fog.slice(c.count)] } } : state;
     }
+    case "addHandout": {
+      const n = state.lastHandout + 1;
+      const target = state.scenes.find((s) => s.id === c.scene);
+      if (!target || target.removed || target.handouts.length >= MAX_HANDOUTS || n > MAX_HANDOUT_ID) return state;
+      const handout = { id: `h-${n}`, name: c.name, picture: c.picture };
+      return { ...withScene(state, c.scene, (s) => ({ ...s, handouts: [...s.handouts, handout] })), lastHandout: n };
+    }
+    case "renameHandout":
+      // A blank rename keeps the old name.
+      return c.name && hasHandout(state, c.scene, c.id)
+        ? withScene(state, c.scene, (s) => ({ ...s, handouts: s.handouts.map((h) => (h.id === c.id ? { ...h, name: c.name } : h)) }))
+        : state;
+    case "removeHandout": {
+      if (!hasHandout(state, c.scene, c.id)) return state;
+      const shown = state.handout?.scene === c.scene && state.handout.id === c.id;
+      const next = withScene(state, c.scene, (s) => ({ ...s, handouts: s.handouts.filter((h) => h.id !== c.id) }));
+      return shown ? { ...next, handout: null } : next;
+    }
+    case "showHandout":
+      return state.scenes.some((s) => s.id === c.scene && !s.removed && s.handouts.some((h) => h.id === c.id))
+        ? { ...state, handout: { scene: c.scene, id: c.id } }
+        : state;
+    case "closeHandout":
+      return state.handout ? { ...state, handout: null } : state;
+    case "turnHandout":
+      return { ...state, handoutTurn: c.turn };
   }
 }
+
+const hasHandout = (state: TableState, scene: string, id: string) =>
+  state.scenes.some((s) => s.id === scene && s.handouts.some((h) => h.id === id));
 
 /**
  * After an undo that kept today's party: drop initiative entries for characters who are no longer in it, handing on
@@ -1298,10 +1419,26 @@ function parseScenes(raw: unknown, current: unknown): Scene[] | null {
     // Scenes saved before Sight (D-047) read Off.
     const sight = s.sight === undefined ? "off" : isSight(s.sight) ? s.sight : null;
     if (sight === null) return null;
-    scenes.push({ id: s.id, name, removed: s.removed, parked, curtain, ready, sight });
+    // Scenes saved before handouts (save version 19, D-050) have none.
+    const handouts = s.handouts === undefined ? [] : parseHandouts(s.handouts);
+    if (!handouts) return null;
+    scenes.push({ id: s.id, name, removed: s.removed, parked, curtain, ready, sight, handouts });
   }
   const here = scenes.filter((s) => !s.parked);
   return here.length === 1 && here[0]!.id === current && !here[0]!.removed ? scenes : null;
+}
+
+/** A scene's saved handouts: at most MAX_HANDOUTS, each id once, ids and pictures as made; null if any is wrong. */
+function parseHandouts(raw: unknown): Handout[] | null {
+  if (!Array.isArray(raw) || raw.length > MAX_HANDOUTS) return null;
+  const list: Handout[] = [];
+  for (const h of raw) {
+    const name = isObject(h) ? handoutName(h.name) : null;
+    if (!isObject(h) || !isHandoutId(h.id) || typeof h.picture !== "string" || !PICTURE_ID.test(h.picture) || name === null) return null;
+    if (list.some((q) => q.id === h.id)) return null;
+    list.push({ id: h.id, name: name || "Handout", picture: h.picture });
+  }
+  return list;
 }
 
 /** Read a saved state. Older versions upgrade here; anything unreadable is reported, never guessed (GAME-05). */
@@ -1314,7 +1451,7 @@ export function parseSave(text: string): ParsedSave {
   }
   if (!isObject(raw)) return { ok: false, reason: "not an object" };
   // Older versions read the same; fields they lack (calibrations, map, a map's fog and discs, party, fight) start at their defaults.
-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, SAVE_VERSION].includes(raw.version as number)) {
+  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, SAVE_VERSION].includes(raw.version as number)) {
     return { ok: false, reason: `save version ${String(raw.version)} is newer or unknown (this app reads 1 to ${SAVE_VERSION})` };
   }
   // Each field goes through the same checks as a command, so a hand-edited save can't hold what the DM couldn't set.
@@ -1330,6 +1467,7 @@ export function parseSave(text: string): ParsedSave {
     { type: "testGrid", on: raw.testGrid },
     { type: "flipLetters", on: raw.flipLetters },
     { type: "brightness", value: raw.brightness },
+    { type: "turnHandout", turn: raw.handoutTurn },
   ];
   const state = fields.reduce<TableState>((s, f) => {
     const c = parseCommand(f);
@@ -1357,7 +1495,16 @@ export function parseSave(text: string): ParsedSave {
   const scene = scenes.find((s) => !s.parked)!.id;
   // A scene's own curtain shows only while the curtain is down after a switch.
   const cover = state.curtain && raw.cover === true;
-  return { ok: true, state: { ...state, party, fight, lastCharacter, scenes, scene, lastScene, cover } };
+  // Removed handouts' ids are gone from the list, so the saved counter also counts (D-050).
+  const handoutNumbers = scenes.flatMap((s) => s.handouts.map((h) => Number(h.id.slice(2))));
+  const savedHandout =
+    Number.isInteger(raw.lastHandout) && (raw.lastHandout as number) >= 0 && (raw.lastHandout as number) <= MAX_HANDOUT_ID
+      ? (raw.lastHandout as number) + 0
+      : 0;
+  const lastHandout = Math.max(savedHandout, ...handoutNumbers);
+  // A restart starts with no handout showing (D-050).
+  const next = { ...state, party, fight, lastCharacter, scenes, scene, lastScene, cover, handout: null, lastHandout };
+  return { ok: true, state: next };
 }
 
 /** Each scene's JSON, kept while the scene is unchanged: scenes are never edited in place, only replaced. */
