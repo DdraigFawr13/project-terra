@@ -29,7 +29,7 @@ export type Token = {
   hidden: boolean;
 };
 
-export const SEED = 42;
+const SEED = 42;
 export const MAP: GenMap = generate("dungeon", SEED);
 
 const PARTY: Omit<Token, "at" | "side" | "hidden" | "r">[] = [

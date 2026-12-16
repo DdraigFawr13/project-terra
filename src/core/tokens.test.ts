@@ -162,8 +162,8 @@ test("a crop is always square and inside the picture", () => {
       fc.integer({ min: 1, max: 8000 }),
       fc.integer({ min: 1, max: 8000 }),
       fc.double({ min: 1, max: 6, noNaN: true }),
-      fc.double({ min: 0, max: 1, noNaN: true }),
-      fc.double({ min: 0, max: 1, noNaN: true }),
+      fc.oneof(fc.constant(-0), fc.double({ min: 0, max: 1, noNaN: true })),
+      fc.oneof(fc.constant(-0), fc.double({ min: 0, max: 1, noNaN: true })),
       (w, h, zoom, cx, cy) => {
         const c = cropSquare(w, h, zoom, cx, cy);
         assert.ok(c.size > 0 && c.size <= Math.min(w, h));

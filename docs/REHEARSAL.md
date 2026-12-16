@@ -39,3 +39,12 @@ Setup steps are in [README.md](../README.md).
 ## 5. After
 
 - List every failure and every slow moment. Claude sorts them into fix before session 1, hide for session 1, or after session 1.
+
+## Pen under XWayland
+
+Found on the laptop on 2026-11-06; still open. Under XWayland (`--ozone-platform=x11`, D-049 item 2) the pen reaches Electron only as a hovering mouse: no press arrives, so the pen can't draw.
+
+- Under `--ozone-platform=wayland` a probe got the pen fully (`pointerType` pen, presses, the eraser as buttons 32; pressure 0), but native Wayland puts the table window on the wrong screen, so XWayland stays.
+- XWayland does get the taps (`xinput test-xi2`: RawButtonPress button 1 from `xwayland-tablet stylus`, id 11), so Chromium drops them.
+- Stopgap on the laptop only: a local app-grid entry "Project Terra (pen, no projector)" runs `--ozone-platform=wayland`.
+- Next: find an XWayland pen fix, with Morgan at the laptop and the pen. Confirm the Wayland placement result once with a real second screen if one is to hand.

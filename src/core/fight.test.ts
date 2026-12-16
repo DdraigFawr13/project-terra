@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { defaultCalibration } from "./calibration.ts";
 import { blankGroup, conditionFromHp, conditionOf, hpFraction, parseCharacterFields, type Disc } from "./fight.ts";
 import {
   apply,
@@ -203,6 +204,145 @@ test("the turn strip starts at the current turn and holds only what players may 
     "torch",
   ])
     assert.ok(!json.includes(secret), secret);
+});
+
+test("the table view carries only approved fields: a new one fails here until D-002 is checked for it", () => {
+  // Every DM-only thing a state can hold, so a field that copies one across shows up as a new path.
+  const s = run([
+    { type: "calibrations", value: { window: defaultCalibration({ width: 1536, height: 864, scale: 1.25 }) } },
+    { type: "placeMap", map },
+    { type: "lockMap", on: false },
+    { type: "addCharacter", character: { name: "Ash Vale", ...card, notes: "Owes the Redbrands", darkvision: 60, light: "torch" } },
+    { type: "token", id: "pc-1", at: { x: 7.5, y: 5.5 } },
+    { type: "placeDisc", colour: "yellow", x: 1, y: 1, size: 1 },
+    { type: "placeDisc", colour: "red", x: 5, y: 1, size: 2 },
+    { type: "group", colour: "yellow", info: { ...blankGroup(), name: "Secret cultists", creature: "MM2024:cultist", ac: 12, hpMax: 9 } },
+    { type: "showDiscs", colour: "yellow", letter: "A", on: true },
+    { type: "discHp", colour: "yellow", letter: "A", change: -5 },
+    { type: "fog", op: { kind: "box", mode: "reveal", x: 0, y: 0, width: 4, height: 4 } },
+    { type: "placePin", x: 2, y: 2, table: true },
+    { type: "placePin", x: 3, y: 3, table: false },
+    {
+      type: "draw",
+      ink: "cyan",
+      table: true,
+      points: [
+        { x: 1, y: 1 },
+        { x: 2, y: 2 },
+      ],
+    },
+    {
+      type: "draw",
+      ink: "pink",
+      table: false,
+      points: [
+        { x: 3, y: 1 },
+        { x: 4, y: 2 },
+      ],
+    },
+    { type: "party", at: { x: 6, y: 6 } },
+    // A handout shown (D-050), with its DM-only name.
+    { type: "addHandout", scene: "scene-1", name: "Secret letter", picture: "pic-0123abcd" },
+    { type: "showHandout", scene: "scene-1", id: "h-1" },
+    { type: "startFight" },
+    { type: "initiative", who: "yellow", init: 15 },
+    { type: "initiative", who: "pc-1", init: 10 },
+    { type: "nextTurn" },
+  ]);
+  const paths = new Set<string>();
+  const walk = (v: unknown, at: string) => {
+    if (Array.isArray(v)) v.forEach((item) => walk(item, `${at}[]`));
+    else if (typeof v === "object" && v !== null)
+      for (const [k, inner] of Object.entries(v)) {
+        paths.add(at ? `${at}.${k}` : k);
+        walk(inner, at ? `${at}.${k}` : k);
+      }
+  };
+  const view = playerViewOf(s, "window");
+  // Each list must hold an item, or its fields go unchecked.
+  for (const list of [view.discs, view.tokens, view.pins, view.drawings, view.map?.fog, view.strip?.chips]) assert.ok(list?.length);
+  assert.ok(view.handout);
+  walk(view, "");
+  // Approved for the table (D-002). Adding a path here means checking it shows players nothing DM-only.
+  const approved = [
+    "view",
+    "calibration",
+    "calibration.widthIn",
+    "calibration.heightIn",
+    "calibration.corners",
+    "calibration.corners[].x",
+    "calibration.corners[].y",
+    "map",
+    "map.id",
+    "map.bounds",
+    "map.bounds.x",
+    "map.bounds.y",
+    "map.bounds.width",
+    "map.bounds.height",
+    "map.x",
+    "map.y",
+    "map.turns",
+    "map.fog",
+    "map.fog[].kind",
+    "map.fog[].mode",
+    "map.fog[].x",
+    "map.fog[].y",
+    "map.fog[].width",
+    "map.fog[].height",
+    "discs",
+    "discs[].colour",
+    "discs[].letter",
+    "discs[].x",
+    "discs[].y",
+    "discs[].size",
+    "discs[].symbol",
+    "discs[].portrait",
+    "discs[].mini",
+    "discs[].turn",
+    "tokens",
+    "tokens[].initials",
+    "tokens[].x",
+    "tokens[].y",
+    "tokens[].tint",
+    "tokens[].picture",
+    "tokens[].farSide",
+    "tokens[].mini",
+    "tokens[].turn",
+    "tokens[].down",
+    "tokens[].conditions",
+    "strip",
+    "strip.round",
+    "strip.chips",
+    "strip.chips[].kind",
+    "strip.chips[].name",
+    "strip.chips[].current",
+    "strip.chips[].colour",
+    "strip.chips[].letter",
+    "strip.chips[].condition",
+    "flipLetters",
+    "grid",
+    "brightness",
+    "pins",
+    "pins[].x",
+    "pins[].y",
+    "drawings",
+    "drawings[].ink",
+    "drawings[].points",
+    "drawings[].points[].x",
+    "drawings[].points[].y",
+    "cover",
+    // Only the shown picture's id and facing, never its name (D-050).
+    "handout",
+    "handout.picture",
+    "handout.turn",
+    "party",
+    "party.x",
+    "party.y",
+  ];
+  assert.deepEqual([...paths].sort(), approved.sort());
+  // The DM's own pin and line stay off the table.
+  assert.equal(view.pins.length, 1);
+  assert.equal(view.drawings.length, 1);
 });
 
 test("cards and the fight save and load; a hand-edited party or fight that doesn't read keeps the file aside", () => {

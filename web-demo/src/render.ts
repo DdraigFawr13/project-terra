@@ -525,7 +525,7 @@ export class Renderer {
 }
 
 /** Whether a token stands on open floor; one dragged into solid rock sees nothing and carries no light there. */
-export const onFloor = (world: World, t: Token): boolean => floorAt(world.map.ground, t.at);
+const onFloor = (world: World, t: Token): boolean => floorAt(world.map.ground, t.at);
 
 /** Point `p` moved toward `o` so it is no farther than `r`. */
 function clampTo(o: Point, p: Point, r: number): Point {

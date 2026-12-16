@@ -68,5 +68,5 @@ Cut in the plan audit (D-037): the name and loot generators (Claude does them at
 
 - After each step Morgan gets a short phone message: what changed, what to test, and a link.
 - New phases are planned with the `planning-interview` skill in `.claude/skills/planning-interview/`.
-- Before each pull request, Morgan gets a summary to approve; after that the PR is opened and merged when green (D-018).
+- Each pull request opens as a draft and Morgan approves its summary before it merges: [D-018](DECISIONS.md#d-018-pull-requests-a-draft-and-its-summary-first-then-ready-and-merge).
 - Decisions go in DECISIONS.md; settled ones aren't reopened without new evidence.

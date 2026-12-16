@@ -1,4 +1,5 @@
-# Every PR and main push: format, typecheck, unit tests, then the Electron end-to-end tests.
+# Every PR and main push: format, typecheck (the web demo too), unit tests, the web demo's build, then the Electron
+# end-to-end tests.
 # One job, so dependencies install once. Markdown-only changes skip it: the formatter ignores Markdown.
 name: CI
 
@@ -33,4 +34,6 @@ jobs:
       - run: npm ci
       - run: node .claude/master/sync.mjs --check
       - run: npm run check
+      # The demo deploys from main on Vercel; building it here catches a core change that breaks it before the merge.
+      - run: npm run build:demo
       - run: xvfb-run -a npm run test:e2e
