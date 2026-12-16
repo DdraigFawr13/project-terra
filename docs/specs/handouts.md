@@ -163,7 +163,7 @@ H1 is before session 1 (round 1, "when"); H2 joins Story tools (PLAN.md after se
   - `src/renderer/table-draw.ts`, `player.ts`: the dim and the handout.
   - `e2e/app.test.mjs`: one new test with a restart, as the test at `:62` does; pictures drawn by code (800 × 600 PNG, top half red, bottom half blue); pixels read with the existing `lit`-style helpers (`:445`) on the table's layer canvas and the DM's `tablePreview`. Record the suite's time before and after (under 60 s).
   - `docs/DECISIONS.md`, `docs/PLAN.md`, `docs/HANDOFF.md`: as written at approval; H1's merge state.
-- **Waits on:** Morgan's approval of this spec and the [H1 mock-up](https://claude.ai/artifact/8N5eaZgcviqJj5NPBTsd1Z) (Form inbox round `mockup-approval-handouts-1`).
+- **Mock-up:** [H1 mock-up](https://claude.ai/artifact/8N5eaZgcviqJj5NPBTsd1Z), approved by Morgan 2026-12-16. The build's last check compares screenshots at 1280 × 680 with it.
 
 ### H2 Item cards and typed handouts
 
