@@ -4,7 +4,7 @@ Settled rules for this project. Not a changelog: an entry stays while the rule i
 
 All entries up to D-017 were approved by Morgan in the planning forms on 2026-10-27/28 (links in HANDOFF.md).
 
-## D-001 A Windows desktop app built with Electron and TypeScript
+## D-001 An Electron desktop app in TypeScript (the DM laptop runs Linux, D-049)
 
 - **Status:** Accepted (2026-10-28). The laptop's system changed by D-049: Linux, not Windows.
 - **Decision:** Project Terra is an Electron app written in TypeScript. Morgan starts it by double-clicking a program on a Windows laptop. It works offline and uses no paid services. Step 1 drew with Canvas 2D; maps and fog are Canvas 2D too; the step 5 speed measurement kept Canvas 2D, without PixiJS (D-024, D-025).
@@ -106,11 +106,11 @@ All entries up to D-017 were approved by Morgan in the planning forms on 2026-10
 - **Decision:** Battle drama, then monsters from Morgan's books, the generator, living effects, story tools, and the rest (PLAN.md).
 - **Why:** Morgan's dream is epic battle scenes, so the second session should already feel different.
 
-## D-018 Pull requests: summary first, then open and merge
+## D-018 Pull requests: a draft and its summary first, then ready and merge
 
-- **Status:** Accepted (2026-10-28)
-- **Decision:** Before opening a pull request, the agent stops and gives Morgan a short summary of the changes. Once Morgan approves, the agent opens the PR and merges it when CI is green, with no further approval. Merges are squash merges.
-- **Why:** Morgan's instruction on 2026-10-28. Morgan wants to see each change before it goes up, without a second approval step at merge time.
+- **Status:** Accepted (2026-10-28). Changed 2026-12-15 (audit F5, Morgan on the form inbox: "Open a draft PR and send me the summary with its link"): the PR is opened as a draft before the summary, to match the shared rules CI-07 and GIT-08.
+- **Decision:** When a change is ready, the agent opens its pull request as a draft and gives Morgan a short summary of the changes with the PR's link. A draft runs no CI. Once Morgan approves, the agent marks the PR ready, which starts CI, and merges it when CI is green (auto-merge where the repo allows it), with no further approval. Merges are squash merges.
+- **Why:** Morgan's instruction on 2026-10-28: Morgan wants to see each change before it is merged, without a second approval step at merge time. The draft keeps that check and needs no override of the shared rules.
 
 ## D-019 The repo carries everything a session needs
 
@@ -464,3 +464,15 @@ All entries up to D-017 were approved by Morgan in the planning forms on 2026-10
   4. The table window gets only the shown picture's id, at Show, never a name (D-002). Pictures live in the curtain picture store; tests and screenshots use pictures drawn by code (D-010).
   5. Slices: H1 picture handouts before session 1; H2 item cards and typed handouts with Story tools; later the given list, reveal bit by bit, zoom, pages, NPC pictures and fades.
 - **Why:** Morgan wants letters, notes and a legendary weapon "on screen", and named the failure: "too tedious", "load it from my PC real time". Two copies would halve a page on a 24 × 42 in board. A per-scene list keeps mid-game choice short; Other scenes… covers a letter found in the wrong place without a file dialog. Three fresh-context checks of the spec found undo, curtain-scene and draw-order gaps, all fixed before approval.
+
+## D-051 Dev-only advisories in the build tools are an accepted risk
+
+- **Status:** Accepted (2026-12-15), audit F7, which Morgan accepted on the form inbox: "if it can't be fixed, record the accepted risk in DECISIONS".
+- **Decision:** `npm audit fix` took the 13 advisories to 12 (11 moderate, 1 high) on 2026-12-15; the critical one (cross-spawn) is fixed. The rest come through electron-builder 26 (tar, glob, minimatch), and its newest release, 26.18.0, still carries them; npm's only fix is a downgrade to electron-builder 24.13.3, which isn't taken. The shipped app has none (`npm audit --omit=dev`: 0). Check again when electron-builder updates tar past 8.0.1.
+- **Why:** The tar advisories are about unpacking untrusted archives. electron-builder unpacks the Electron release it downloads from GitHub (not checked further here), on the laptop for `install:linux` and in the manual Windows build. A two-major downgrade of the packager risks the laptop build more than these do.
+
+## D-052 The public repo has no licence for now
+
+- **Status:** Accepted (2026-12-15), audit F12, Morgan on the form inbox: "No licence for now: others may look but not reuse".
+- **Decision:** `project-terra` carries no LICENSE file, so others may read it but not reuse it. The SRD 5.2 material in it stays under its own CC BY 4.0, credited in the README (D-010); other sources are in `docs/DATA-SOURCES.md`.
+- **Why:** A licence can be added later, but once granted it can't be taken back for copies already made.

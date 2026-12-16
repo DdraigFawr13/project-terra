@@ -23,7 +23,7 @@ export const copyMarks = (m: Marks): Marks => ({
 });
 
 /** Distance from `p` to the segment a–b. */
-export function segDist(p: Point, a: Point, b: Point): number {
+function segDist(p: Point, a: Point, b: Point): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const len2 = dx * dx + dy * dy;

@@ -6,9 +6,9 @@
 import { moveCorner, tableToScreen, type Calibration } from "../../src/core/calibration.ts";
 import { apply, cssMatrix3d, invert, multiply, rectToQuad, type Matrix, type Point, type Quad } from "../../src/core/homography.ts";
 
-export const TAPE_IN = { width: 24, height: 16 };
+const TAPE_IN = { width: 24, height: 16 };
 /** Where the taped rectangle sits on the map, in inches: the map's top-left corner is at (-6, -4) in tape inches. */
-export const MAP_OFFSET_IN = { x: -6, y: -4 };
+const MAP_OFFSET_IN = { x: -6, y: -4 };
 
 /** The CSS transform that draws a canvas of the map (at `ppi` pixels per inch) onto a surface with this calibration. */
 export function warpCss(cal: Calibration, surface: { width: number; height: number }, ppi: number): string {

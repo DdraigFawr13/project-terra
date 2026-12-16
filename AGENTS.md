@@ -22,19 +22,19 @@ Sessions on this project may not have the AI-Master-Instructions repo. Everythin
 
 ## Local checks (run before pushing)
 
-- Every push: `npm run check` (test-traps warnings, format, typecheck, unused-code check with knip, unit tests).
+- Every push: `npm run check` (test-traps warnings, format, typecheck of the app and the web demo, unused-code check with knip, unit tests).
 - Test time budgets (D-020): unit suite under 2 s, e2e suite under 60 s locally. Over budget: use the `test-design` skill.
 - App changes: `xvfb-run -a npm run test:e2e` (builds, then drives both windows). On the laptop's Wayland desktop, prefix `env -u WAYLAND_DISPLAY`, or Electron skips the virtual screen.
 - UI changes: look at a screenshot of both windows before calling it done (VER-06).
 
 ## What CI runs
 
-- **CI** (`ci.yml`): `npm run check`, the sync drift check and the end-to-end tests on every PR update and main push. Markdown-only changes skip it.
+- **CI** (`ci.yml`): `npm run check`, the sync drift check, the web demo's build and the end-to-end tests on every main push and every update to a PR that isn't a draft; marking a draft ready starts it. Markdown-only changes skip it.
 - **Build Windows app** (`build-windows.yml`): manual only. Produces a Windows zip, now only for Morgan's Windows PC; the laptop builds its own copy with `npm run install:linux` (D-049). Run it when a step is ready for Morgan to try, not on every change (CI-02).
 
 ## Project rules
 
-- Pull requests: before opening one, stop and give Morgan a short summary of the changes. After Morgan approves, open it, and merge it once CI is green without asking again (D-018).
+- Pull requests (D-018): open the PR as a draft, then give Morgan a short summary with its link. After Morgan approves, mark it ready and merge it once CI is green without asking again.
 - Plan new phases with the `planning-interview` skill (`.claude/skills/planning-interview/`) before building them.
 - The table window gets only what players may see. DM-only data (hidden items, notes, enemy HP) never crosses into the table window's renderer. Why: anything sent there can end up projected (D-002).
 - Content from Morgan's own books (stat blocks, DMG tables, adventure maps) goes only in the private repo `project-terra-library`, never in this public repo, its CI logs or artifacts. Only SRD 5.2 content ships here, with attribution (D-010). Tests, fixtures, screenshots and PR text use SRD creatures only and never quote the books.
@@ -50,3 +50,4 @@ Sessions on this project may not have the AI-Master-Instructions repo. Everythin
 Master rules this project deliberately changes. Each line names the rule id and the reason; the same entry is in `.ai-master.json` "overrides".
 
 - **WEB-06** (first-load JavaScript budget): Terra is an Electron app that loads its pages from the laptop's disk, not over a network, so a gzipped first-load budget measures nothing that players or Morgan wait on; start-up speed is checked on the laptop at the rehearsal instead (VER-06).
+- **CTX-07** (phase, milestone and slice ids): Terra keeps its own step names (7n, 8b, 2D, S5) in branches, PRs and HANDOFF, as PLAN.md, DECISIONS and Morgan's walkthroughs already use them; Morgan chose this on 2026-12-15 (audit F15).

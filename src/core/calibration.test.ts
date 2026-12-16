@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { apply, cssMatrix3d, invert, isConvex, rectToQuad, type Point, type Quad } from "./homography.ts";
+import { apply, cssMatrix3d, depth, invert, isConvex, multiply, rectToQuad, type Matrix, type Point, type Quad } from "./homography.ts";
 import {
   defaultCalibration,
   layerFor,
@@ -96,6 +96,25 @@ test("calibrations from a save are checked, not trusted", () => {
   assert.equal(parseCalibration("square"), null);
 });
 
+test("any calibration a save holds reads back unchanged, with -0 normalised (LESSONS)", () => {
+  const low = fc.oneof(fc.constant(-0), fc.double({ min: 0, max: 0.4, noNaN: true }));
+  const high = fc.double({ min: 0.6, max: 1, noNaN: true });
+  fc.assert(
+    fc.property(low, low, high, high, fc.integer({ min: 1, max: 40 }), (x0, y0, x1, y1, inches) => {
+      const corners = [
+        { x: x0, y: y0 },
+        { x: x1, y: y0 },
+        { x: x1, y: y1 },
+        { x: x0, y: y1 },
+      ];
+      const cal = parseCalibration({ widthIn: inches, heightIn: inches, corners });
+      assert.ok(cal);
+      assert.ok(cal.corners.every((p) => !Object.is(p.x, -0) && !Object.is(p.y, -0)));
+      assert.deepEqual(parseCalibration(JSON.parse(JSON.stringify(cal))), cal);
+    }),
+  );
+});
+
 test("the table layer covers the whole screen and stays within canvas limits", () => {
   fc.assert(
     fc.property(quad, (corners) => {
@@ -139,4 +158,37 @@ test("the table layer covers the whole screen and stays within canvas limits", (
   assert.ok(close({ x: straight.width, y: straight.height }, { x: projector.width / 96, y: projector.height / 96 }, 1e-9));
   const angled = visibleRect(cal, projector);
   assert.ok(angled.x >= box.x && angled.x + angled.width <= box.x + box.width && angled.width > 10 && angled.height > 10);
+});
+
+// The homography helpers themselves (calibration is their only user, so they share its process, D-020).
+const identity: Matrix = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+
+test("a warp times its inverse is the identity, in either order", () => {
+  fc.assert(
+    fc.property(quad, fc.integer({ min: 1, max: 40 }), (q, w) => {
+      const m = rectToQuad(w, w, q);
+      // A homography is defined up to scale, so compare after dividing by the last entry.
+      for (const r of [multiply(m, invert(m)), multiply(invert(m), m)]) {
+        r.forEach((v, k) => assert.ok(Math.abs(v / r[8] - identity[k]!) < 1e-9, `entry ${k}: ${v / r[8]}`));
+      }
+    }),
+  );
+});
+
+test("multiply composes maps: applying a times b is applying b, then a", () => {
+  const a: Matrix = [2, 0, 1, 0, 3, -1, 0.1, 0, 1];
+  const b: Matrix = [1, 0.5, 0, 0, 1, 2, 0, 0.2, 1];
+  const p = { x: 1.5, y: -0.5 };
+  const once = apply(multiply(a, b), p);
+  const twice = apply(a, apply(b, p));
+  assert.ok(Math.abs(once.x - twice.x) < 1e-12 && Math.abs(once.y - twice.y) < 1e-12);
+});
+
+test("depth is the w that apply divides by: positive on the screen, zero on the horizon", () => {
+  // w = 1 - x/4: the horizon is the line x = 4.
+  const m: Matrix = [1, 0, 0, 0, 1, 0, -0.25, 0, 1];
+  assert.equal(depth(m, { x: 0, y: 7 }), 1);
+  assert.equal(depth(m, { x: 4, y: 0 }), 0);
+  assert.ok(depth(m, { x: 6, y: 0 }) < 0, "beyond the horizon");
+  assert.deepEqual(apply(m, { x: 2, y: 1 }), { x: 2 / depth(m, { x: 2, y: 1 }), y: 1 / depth(m, { x: 2, y: 1 }) });
 });

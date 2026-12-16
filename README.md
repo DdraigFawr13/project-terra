@@ -70,10 +70,14 @@ Node 22.22.0 and npm 10.9.4. Ubuntu's own `nodejs` package can't run the unit te
 ```bash
 npm ci
 npm start                       # build and run
-npm run check                   # format, typecheck, unit tests
+npm run check                   # every check before a push: see AGENTS.md, Local checks
 xvfb-run -a npm run test:e2e    # end-to-end tests (Linux needs xvfb-run)
 npm run dist:linux              # Linux build in release/linux-unpacked
 npm run dist:win                # Windows zip in release/
 ```
 
 In a Wayland desktop session, run the end-to-end tests as `env -u WAYLAND_DISPLAY xvfb-run -a npm run test:e2e`: otherwise Electron opens on the real desktop instead of the virtual screen, and the map test fails.
+
+## Credits
+
+This work includes material from the System Reference Document 5.2 by Wizards of the Coast LLC (<https://www.dndbeyond.com/srd>), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Other sources and their licences: [docs/DATA-SOURCES.md](docs/DATA-SOURCES.md).

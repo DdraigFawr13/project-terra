@@ -7,6 +7,7 @@ import path from "node:path";
 import { detect, scoreThings, scoreWalls } from "./detect.ts";
 import { blockers, lightMap } from "./light.ts";
 import { drawMap } from "./mapdraw.ts";
+import { rng } from "./rng.ts";
 import { TERRAINS, floorAt, generate, segDist, type Door, type Segment, type Terrain, type Thing, type Wall } from "./mapgen.ts";
 
 test("the same seed gives the same map, another seed another map (GAME-06)", () => {
@@ -106,4 +107,26 @@ test("a closed door blocks light, an open one doesn't; a pillar casts a shadow",
   const level = lit([], [pillar]);
   assert.equal(at(level, 10, 6), 0, "behind the pillar");
   assert.equal(at(level, 12, 7.5), 1, "beside its shadow");
+});
+
+test("the same seed gives the same values, another seed others, and every helper stays in its range (GAME-01, GAME-06)", () => {
+  const draw = (seed: number) => {
+    const r = rng(seed);
+    return Array.from({ length: 200 }, (_, k) => [r.next(), r.range(-2, 3), r.int(1, 6), r.chance(0.5), r.pick(["a", "b", "c"])][k % 5]);
+  };
+  assert.deepEqual(draw(42), draw(42));
+  assert.notDeepEqual(draw(42), draw(43));
+  const r = rng(7);
+  const ints = new Set<number>();
+  for (let k = 0; k < 1000; k++) {
+    const n = r.next();
+    assert.ok(n >= 0 && n < 1);
+    const x = r.range(-2, 3);
+    assert.ok(x >= -2 && x < 3);
+    ints.add(r.int(1, 6));
+  }
+  // Both ends of int's range come up, and nothing outside it.
+  assert.deepEqual([...ints].sort(), [1, 2, 3, 4, 5, 6]);
+  assert.equal(r.chance(0), false);
+  assert.equal(r.chance(1), true);
 });
