@@ -25,6 +25,8 @@ export function initScenes(
   sceneBtn: HTMLButtonElement,
   spotsBtn: HTMLButtonElement,
   sightBtn: HTMLButtonElement,
+  /** A scene's handouts list, for prep (D-050). */
+  handouts: (scene: Scene, from: HTMLElement) => void,
 ): { section: HTMLElement; pinMenu: (id: number, at: { x: number; y: number }) => void } {
   let state: TableState | null = null;
   const run = (c: Command) => void terra.apply(c);
@@ -90,6 +92,8 @@ export function initScenes(
         button("Move up", { disabled: first }, pick({ type: "moveScene", id: scene.id, by: -1 }), "up"),
         button("Move down", { disabled: last }, pick({ type: "moveScene", id: scene.id, by: 1 }), "down"),
         button(`Curtain: ${curtainWord(scene)}…`, {}, () => curtainForm(scene, from), "curtain"),
+        // Beside the curtain: what the players get to see in this scene (D-050).
+        button(`Handouts (${scene.handouts.length})…`, { class: "scene-handouts" }, () => handouts(scene, from), "picture"),
         button(
           "Mark ready",
           { title: "Keep a copy of this scene as it is now, to reset to later" },

@@ -134,7 +134,9 @@ function draw(): void {
   overlayCanvas.height = screenCanvas.height;
   octx.setTransform(s.scale, 0, 0, s.scale, 0, 0);
   // Under the curtain, a scene's own title or picture (D-039); with none, the curtain stays black.
-  const mode = view === "curtain" ? (player?.cover ? "cover" : null) : view === "idle" ? null : view;
+  const base = view === "curtain" ? (player?.cover ? "cover" : null) : view === "idle" ? null : view;
+  // A handout draws on any view but calibration (D-050); "cover" with no cover draws only it.
+  const mode = base ?? (player?.handout ? "cover" : null);
   if (mode) {
     const cal = calibration ?? defaultCalibration(s);
     drawLayer(cal, mode, !!calibration);

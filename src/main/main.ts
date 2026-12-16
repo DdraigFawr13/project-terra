@@ -9,6 +9,7 @@ import { laptopDisplay, playerPlacement, type DisplayInfo } from "../core/displa
 import {
   apply,
   coverOf,
+  handoutOf,
   defaultState,
   onTable,
   dmStateOf,
@@ -71,6 +72,10 @@ function keepOnUndo(s: TableState): Partial<TableState> {
     scenes: s.scenes,
     scene: s.scene,
     lastScene: s.lastScene,
+    // Handouts are outside undo (D-050): an undo never opens, closes or turns one, or gives out an id again.
+    handout: s.handout,
+    handoutTurn: s.handoutTurn,
+    lastHandout: s.lastHandout,
   };
 }
 
@@ -622,7 +627,9 @@ if (!app.requestSingleInstanceLock()) {
     session.fromPartition(TABLE_PARTITION).protocol.handle("terra-curtain", (req) => {
       const id = new URL(req.url).hostname;
       const cover = coverOf(state);
-      return cover && "picture" in cover && cover.picture === id ? servePicture(id) : new Response("Not found", { status: 404 });
+      // Also the handout shown now, and only from Show to Close (D-050).
+      const ok = (cover && "picture" in cover && cover.picture === id) || handoutOf(state)?.picture === id;
+      return ok ? servePicture(id) : new Response("Not found", { status: 404 });
     });
     // A quiet stretch of role-play mustn't let Windows switch off the projector or put the laptop to sleep (D-029).
     powerSaveBlocker.start("prevent-display-sleep");

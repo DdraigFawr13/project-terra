@@ -116,7 +116,7 @@ test("bad keys are dropped on load", () => {
   const { doors: _, ...old } = map;
   assert.deepEqual(parsePlacedMap(old)!.doors, {});
   const saved = parseSave(JSON.stringify({ ...defaultState(), version: 17, map: old }));
-  assert.ok(saved.ok && saved.state.version === 18 && Object.keys(saved.state.map!.doors).length === 0);
+  assert.ok(saved.ok && saved.state.version === 19 && Object.keys(saved.state.map!.doors).length === 0);
   // A command with a bad key or value does nothing.
   assert.equal(parseCommand({ type: "door", key: "d:1,2,3,4", open: true }), null);
   assert.equal(parseCommand({ type: "door", key: KEY, open: 1 }), null);

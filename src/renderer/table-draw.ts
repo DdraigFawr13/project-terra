@@ -469,8 +469,7 @@ function chipWidth(ctx: CanvasRenderingContext2D, chip: Chip, t: number): number
  */
 function drawStripSide(ctx: CanvasRenderingContext2D, strip: Strip, length: number, t: number): void {
   const gap = t * 0.35;
-  // Chips just taller than their text: the strip covers about 0.75 inch of map, down from about 1 inch (D-034).
-  const h = t * 1.45;
+  const h = chipHeight(t);
   const more = (n: number) => `+${n} more`;
   ctx.font = `700 ${t}px ${FONT}`;
   const roundText = strip.round ? `Round ${strip.round}` : "Initiative";
@@ -529,6 +528,13 @@ function drawStripSide(ctx: CanvasRenderingContext2D, strip: Strip, length: numb
     ctx.fillText(more(strip.chips.length - fits), x, -h * 0.65);
   }
 }
+
+// Chips just taller than their text: the strip covers about 0.75 inch of map, down from about 1 inch (D-034).
+const chipHeight = (t: number) => t * 1.45;
+/** How far the strip reaches in from its edge: to the outer side of the current turn's larger chip (`drawStripSide`). */
+const stripDepth = (t: number) => chipHeight(t) * (0.65 + 1.15 / 2);
+/** The strip's text size, in inches. */
+const STRIP_TEXT_IN = 0.42;
 
 /** The turn strip twice, along both long edges of `area`, each reading from its own side (D-008). `t` is the text size. */
 function drawStrip(ctx: CanvasRenderingContext2D, strip: Strip, area: Area, t: number): void {
@@ -677,9 +683,46 @@ function drawFight(ctx: CanvasRenderingContext2D, scene: TableScene, X: (inches:
   }
   for (const p of view.pins) drawPin(ctx, X(p.x), X(p.y), X(1));
   if (view.party) drawParty(ctx, X(view.party.x), X(view.party.y), X(1));
-  if (view.strip) {
-    drawStrip(ctx, view.strip, { x: X(area.x), y: X(area.y), width: X(area.width), height: X(area.height) }, X(0.42));
-  }
+}
+
+/** The black over the map behind a handout (D-050), as opacity. */
+const HANDOUT_DIM = 0.65;
+/** The handout's margin from the projected area's edges, in inches. */
+const HANDOUT_MARGIN_IN = 1;
+
+/**
+ * A handout over everything but the turn strip (D-050): the map dimmed, then the picture on a white box, fitted whole
+ * inside the projected area less a margin and the strip's bands. `turn` quarter turns clockwise from facing the near
+ * long side (the bottom of the picture when the area is wide); on a tall area a further quarter, so 0 faces the left edge.
+ */
+function drawHandout(ctx: CanvasRenderingContext2D, scene: TableScene, X: (inches: number) => number, strip: boolean): void {
+  const { area, view } = scene;
+  const handout = view.handout!;
+  const wide = area.width >= area.height;
+  const band = strip ? stripDepth(STRIP_TEXT_IN) : 0;
+  // The area less the strip bands along both long edges.
+  const dim = wide
+    ? { x: area.x, y: area.y + band, w: area.width, h: area.height - band * 2 }
+    : { x: area.x + band, y: area.y, w: area.width - band * 2, h: area.height };
+  ctx.fillStyle = `rgba(0,0,0,${HANDOUT_DIM})`;
+  ctx.fillRect(X(dim.x), X(dim.y), X(dim.w), X(dim.h));
+  const img = scene.picture?.(handout.picture);
+  if (!img?.complete || !img.naturalWidth) return;
+  const quarters = (handout.turn + (wide ? 0 : 1)) % 4;
+  const sideways = quarters % 2 === 1;
+  const [fw, fh] = [X(dim.w - HANDOUT_MARGIN_IN * 2), X(dim.h - HANDOUT_MARGIN_IN * 2)];
+  if (fw <= 0 || fh <= 0) return;
+  // Turned sideways, the picture's width runs along the area's height, so a tall page is drawn bigger.
+  const [iw, ih] = [img.naturalWidth, img.naturalHeight];
+  const k = sideways ? Math.min(fw / ih, fh / iw) : Math.min(fw / iw, fh / ih);
+  const [w, h] = [iw * k, ih * k];
+  ctx.save();
+  ctx.translate(X(dim.x + dim.w / 2), X(dim.y + dim.h / 2));
+  ctx.rotate((quarters * Math.PI) / 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(-w / 2, -h / 2, w, h);
+  ctx.drawImage(img, -w / 2, -h / 2, w, h);
+  ctx.restore();
 }
 
 /**
@@ -687,14 +730,29 @@ function drawFight(ctx: CanvasRenderingContext2D, scene: TableScene, X: (inches:
  * uses scale 1; the DM's preview scales it down to fit its panel.
  */
 export function drawTable(ctx: CanvasRenderingContext2D, scene: TableScene, scale: number): void {
-  const { cal, layer, mode, view } = scene;
+  const { layer, view, area } = scene;
   const ppi = layer.pxPerInch;
   const X = (inches: number) => inches * ppi;
   // Work with the table's origin (the rectangle's top-left corner) at (0, 0).
   ctx.setTransform(scale, 0, 0, scale, -layer.box.x * ppi * scale, -layer.box.y * ppi * scale);
   const { x: bx, y: by, width: bw, height: bh } = layer.box;
   ctx.clearRect(X(bx), X(by), X(bw), X(bh));
-  if (mode === "cover") return drawCover(ctx, scene, X);
+  // Map, effects, discs, tokens and pins; then a handout over them, dimmed (D-050); then the turn strip, never dimmed.
+  const fight = drawMode(ctx, scene, X);
+  const strip = fight && view.strip;
+  if (view.handout) drawHandout(ctx, scene, X, !!strip);
+  if (strip) drawStrip(ctx, strip, { x: X(area.x), y: X(area.y), width: X(area.width), height: X(area.height) }, X(STRIP_TEXT_IN));
+}
+
+/** Everything under a handout. True when the fight's discs were drawn, so the turn strip goes on top. */
+function drawMode(ctx: CanvasRenderingContext2D, scene: TableScene, X: (inches: number) => number): boolean {
+  const { cal, layer, mode, view } = scene;
+  const ppi = layer.pxPerInch;
+  const { x: bx, y: by, width: bw, height: bh } = layer.box;
+  if (mode === "cover") {
+    drawCover(ctx, scene, X);
+    return false;
+  }
   const map = view.map;
   if (mode === "map" && map) {
     const img = scene.image(map.id);
@@ -718,7 +776,10 @@ export function drawTable(ctx: CanvasRenderingContext2D, scene: TableScene, scal
       ctx.restore();
     }
     // Over a map the grid is the scene's own (D-046): players may use it, and it checks the squares line up.
-    if (!view.grid) return drawFight(ctx, scene, X);
+    if (!view.grid) {
+      drawFight(ctx, scene, X);
+      return true;
+    }
   }
   ctx.beginPath();
   for (let x = bx; x <= bx + bw; x++) (ctx.moveTo(X(x), X(by)), ctx.lineTo(X(x), X(by + bh)));
@@ -733,7 +794,10 @@ export function drawTable(ctx: CanvasRenderingContext2D, scene: TableScene, scal
   ctx.strokeStyle = mode === "map" ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.55)";
   ctx.lineWidth = line;
   ctx.stroke();
-  if (mode === "map") return drawFight(ctx, scene, X);
+  if (mode === "map") {
+    drawFight(ctx, scene, X);
+    return true;
+  }
 
   const calibrating = mode === "calibrate";
   const rect = { x: 0, y: 0, w: X(cal.widthIn), h: X(cal.heightIn) };
@@ -749,5 +813,7 @@ export function drawTable(ctx: CanvasRenderingContext2D, scene: TableScene, scal
     textBothSides(ctx, label, rect, X(1.2), size);
     // A fight can run on the test grid too, before a map is placed.
     drawFight(ctx, scene, X);
+    return true;
   }
+  return false;
 }

@@ -1,6 +1,6 @@
 # Handoff
 
-Updated: 2026-12-15. A fresh session must be able to continue from this file alone. Keep it to 60 lines; finished entries move to `docs/archive/`.
+Updated: 2026-12-16. A fresh session must be able to continue from this file alone. Keep it to 60 lines; finished entries move to `docs/archive/`.
 
 ## Phase
 
@@ -8,8 +8,8 @@ Building toward session 1 ([PLAN.md](PLAN.md)). Everything before the rehearsal 
 
 ## Just done
 
-- 2026-12-16: H1 picture handouts mock-up ([page](https://claude.ai/artifact/8N5eaZgcviqJj5NPBTsd1Z)), approved by Morgan in chat 2026-12-16 ("Approved as recommended"; the form round was closed unanswered). Prep sits in each scene's ⋯ menu (Handouts…, beside Curtain), since Terra has no "Scenes dialog"; the Showing bar overlays the thumbnail's bottom so nothing moves; Turn (quarter turn) added beside Flip at Morgan's request (spec and D-050 item 2 updated). Next: a fresh session builds H1 from the spec and this mock-up (WS-02). Mock-up scripts: project files `handouts-planning/mockup-scripts/`.
-- 2026-12-16: handout popups planned (rounds `questions-handouts-1`, `review-handouts-1` on the Form inbox; Morgan took every recommendation). Spec [specs/handouts.md](specs/handouts.md) approved (D-050). Next for it: H1 picture handouts (PLAN step 8d), in a fresh session, starting with a mock-up (`ui-mockups`); it must not delay the rehearsal.
+- 2026-12-16: H1 picture handouts built (D-050, PLAN 8d, branch `claude/project-thread-tc75cg`): prep in each scene's ⋯ menu (Handouts…), a Handouts section in Explore once any scene has one (Other scenes… for the rest), the Showing bar over the thumbnail (Flip, Turn, Close), save version 19, the table may load only the shown picture. e2e `handouts: prepare, show, flip, close` (4.6 s; suite 34 s). Mock-up ([page](https://claude.ai/artifact/8N5eaZgcviqJj5NPBTsd1Z)) approved by Morgan 2026-12-16; spec J3's expected pixels corrected (left, not right, after Flip then Turn). Next: Morgan's try on the laptop and J8's photos at the rehearsal.
+- 2026-12-16: handout popups planned (rounds `questions-handouts-1`, `review-handouts-1`; Morgan took every recommendation); spec [specs/handouts.md](specs/handouts.md) approved (D-050). H2 (item cards, typed handouts) waits for Story tools and Morgan's answer on DM notes.
 - 2026-12-15: master instructions synced v4.3.0 → v10.5.0 (merged from branch `claude/project-thread-gqz7tn`, Morgan approved): 73 synced files, new rules (WS-09, WS-10, CTX-07, VER-10, VER-11, GIT-08, SAFE-06, CI-07), `docs/CLAUDE-PROJECT.md`, `docs/DATA-SOURCES.md`, first-deploy security record for the web demo (`docs/security/first-deploy.md`, approved by Morgan 2026-12-15).
 - 2026-12-02: browser demo (`web-demo/`, PRs #69–#75, live at https://project-terra-demo.vercel.app, Vercel builds production from `main`); details in [December](archive/handoff-2026-12.md).
 - 2026-11-07 and earlier: [December](archive/handoff-2026-12.md), [November](archive/handoff-2026-11.md), [October](archive/handoff-2026-10.md). Latest: wall lines toggle like doors; Sight S5 live sight merged (#53, laptop "Slowest sight update" still to read); seen-before look, centring and Setup party list awaiting Morgan's check on the table.

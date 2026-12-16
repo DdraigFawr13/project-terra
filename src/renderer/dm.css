@@ -1912,3 +1912,74 @@ button.who {
   transform: translate(-50%, -50%);
   opacity: 0.85;
 }
+/* Handouts (D-050). The Showing bar overlays the bottom of the table thumbnail, so nothing below it moves. */
+.handout-bar {
+  align-self: end;
+  justify-self: stretch;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-top: 2px solid var(--accent);
+  background: var(--current);
+  color: var(--ink);
+  cursor: default;
+}
+.handout-bar b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.handout-bar small {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 14px;
+}
+.handout-bar small.alert,
+.hint.alert {
+  color: var(--notice);
+  font-weight: 600;
+  white-space: normal;
+}
+.handout-bar button {
+  min-height: 32px;
+}
+#handoutOthers {
+  width: 100%;
+}
+#handoutsPanel .entries {
+  margin-bottom: 6px;
+}
+.handout-row.shown .who {
+  outline: 2px solid var(--accent);
+  border-radius: 6px;
+}
+/* The prep list scrolls inside its pop-up: up to 30 names. */
+.handout-list {
+  max-height: 300px;
+  overflow: auto;
+}
+/* Remove takes a hold (D-050): the bin fills as Uncover all does. */
+.handout-remove {
+  touch-action: none;
+  user-select: none;
+  background-image: linear-gradient(color-mix(in srgb, var(--notice) 45%, transparent), color-mix(in srgb, var(--notice) 45%, transparent));
+  background-repeat: no-repeat;
+  background-size: 0% 100%;
+}
+.handout-remove.holding {
+  background-size: 100% 100%;
+  transition: background-size 0.5s linear;
+}
+.handout-remove.hold-hint {
+  outline: 2px solid var(--notice);
+}
+.handout-name-form input {
+  width: 100%;
+}
