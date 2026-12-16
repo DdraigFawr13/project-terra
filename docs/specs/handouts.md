@@ -1,7 +1,7 @@
 # Handouts
 
-- **Status:** Draft
-- **Planned in:** [Forms inbox](https://claude.ai/artifact/Jfyh7bBSxmFL7cmSn1edK4), rounds `questions-handouts-1` and `review-handouts-1` (2026-12-16). Morgan: "Go with all as recommended". Research: [2026-12-16-handouts.md](../research/2026-12-16-handouts.md). **Decisions:** D-002, D-005, D-008, D-010, D-039, D-046; a new entry at approval.
+- **Status:** Approved 2026-12-16 (Form inbox round `spec-approval-handouts-1`: "Approved, start building"), after three fresh-context checks and two re-checks
+- **Planned in:** [Forms inbox](https://claude.ai/artifact/Jfyh7bBSxmFL7cmSn1edK4), rounds `questions-handouts-1` and `review-handouts-1` (2026-12-16). Morgan: "Go with all as recommended". Research: [2026-12-16-handouts.md](../research/2026-12-16-handouts.md). **Decisions:** D-050 (new), D-002, D-005, D-008, D-010, D-039, D-046.
 
 ## Problem
 
@@ -76,6 +76,8 @@ In Morgan's words: "Getting a legendary weapon or receiving a letter or finding 
 - Showing, closing and list edits are outside undo, like a scene's curtain setting; Remove takes a half-second hold, as Uncover all does (D-046).
 - Pictures go in the picture store; removing a handout never deletes its file, as with curtain pictures. Tests and screenshots use pictures drawn by code, never book art (D-010).
 - The table gets the shown picture's id only, at Show (D-002).
+- No fade until D-046 item 6's fades (approval form: "Yes, no fade now").
+- Prep in the Scenes dialog; the Explore section shows only once handouts exist (approval form: "Yes, as described").
 - H1 is built before session 1 (Morgan, round 1 "when"): this lifts the feature freeze (D-039, D-046) for H1 only.
 - The table may also load the shown handout's picture: widens D-039 item 3, amended at approval with D-008's status line.
 
@@ -181,6 +183,4 @@ Given list, reveal bit by bit, zoom on the table, several pages, NPC pictures (w
 
 ## Open questions
 
-- No fade for now (changes the round 1 default "a soft fade in and out"); fades come with D-046 item 6. Asked on the approval form.
-- Prep lives in the Scenes dialog and the Explore section shows only once handouts exist (changes the review answer "a Handouts list in the panel" to fit D-046's no-permanent-row rule). Asked on the approval form.
 - H2: DM notes on an item card, yes or no. Asked before H2 is built.
