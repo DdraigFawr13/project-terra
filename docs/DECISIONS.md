@@ -48,7 +48,7 @@ All entries up to D-017 were approved by Morgan in the planning forms on 2026-10
 
 ## D-008 Player-facing text faces both long sides
 
-- **Status:** Accepted (2026-10-28). Disc letters are an exception since D-028.
+- **Status:** Accepted (2026-10-28). Disc letters are an exception since D-028; handouts since D-050 (one copy with Flip).
 - **Decision:** Any text on the table (turn order, cards, subtitles, labels) appears twice, once facing each long side.
 - **Why:** players sit on two opposite sides, so single text is upside down for half the table.
 
@@ -331,7 +331,7 @@ All entries up to D-017 were approved by Morgan in the planning forms on 2026-10
 
 ## D-039 Scenes before session 1
 
-- **Status:** Accepted (2026-10-29), approved by Morgan in the scenes interview ([round 1](https://claude.ai/artifact/Y3uEnGfJziZzL4rDMKDhHg), [review](https://claude.ai/artifact/FwVL85QKKZwQoRzDg93s8s), [final](https://claude.ai/artifact/Vyme4FqB9tfjD2U6WNhQVR)): "Approved, start building". Changes D-003 (scenes join session 1), D-037 item 3 (scenes move before session 1), D-023 (the curtain per scene), D-034 item 2 (link pins) and D-036 item 5 (saved spots now).
+- **Status:** Accepted (2026-10-29), approved by Morgan in the scenes interview ([round 1](https://claude.ai/artifact/Y3uEnGfJziZzL4rDMKDhHg), [review](https://claude.ai/artifact/FwVL85QKKZwQoRzDg93s8s), [final](https://claude.ai/artifact/Vyme4FqB9tfjD2U6WNhQVR)): "Approved, start building". Changes D-003 (scenes join session 1), D-037 item 3 (scenes move before session 1), D-023 (the curtain per scene), D-034 item 2 (link pins) and D-036 item 5 (saved spots now). Item 3 widened by D-050: the table may also load the shown handout's picture.
 - **Decision:**
   1. A scene holds a library map with its place, turn and lock on the table, fog, discs, groups, pins, drawings, a paused fight, saved spots, its curtain kind and the DM zoom. One library map can be in several scenes. The party, calibrations, Flip letters and the B curtain are shared. Old saves upgrade: the placed map becomes the first scene, named after the map (save version 13).
   2. Switching scenes is one command that also drops the black curtain; it is not undoable. Pings and fading lines end. Each scene keeps its own undo history for the run. A fight stays with its scene, paused; several scenes may each hold one, and the turn strip shows only the current scene's.
@@ -454,13 +454,24 @@ All entries up to D-017 were approved by Morgan in the planning forms on 2026-10
   3. The Windows zip workflow stays for Morgan's Windows PC; nothing in the app is Windows-only.
 - **Why:** Morgan set the laptop up with Linux. Native Wayland ignores where an app places a window, so `setBounds` couldn't put the table window fullscreen on the projector; under XWayland it can. Building on the laptop needs no CI artifact download and keeps the private library's data on the laptop (D-010).
 
-## D-050 Dev-only advisories in the build tools are an accepted risk
+## D-050 Handouts on the table
+
+- **Status:** Accepted (2026-12-16), Morgan on the Form inbox (rounds `questions-handouts-1`, `review-handouts-1`, `spec-approval-handouts-1`, [inbox](https://claude.ai/artifact/Jfyh7bBSxmFL7cmSn1edK4)): "Go with all as recommended", then "Approved, start building". Spec: [specs/handouts.md](specs/handouts.md). Changes D-008 (one copy for handouts), D-039 item 3 (the table may load the shown handout's picture), and moves H1 of PLAN's Story tools handouts before session 1, lifting the feature freeze (D-039, D-046) for H1 only.
+- **Decision:**
+  1. A handout is a picture added to a scene at prep, in the Scenes dialog, and shown with one tap from a Handouts section of the Explore tab that appears only once some scene has a handout (D-046 item 1). Any scene's handouts can be shown from any scene (Other scenes…); files are never picked mid-game.
+  2. One copy, centred over the dimmed map, as big as fits, facing the near or far long side; Flip turns it and the side is remembered. Close takes it off. No fade until the fades of D-046 item 6.
+  3. Only B's black curtain hides it; it shows over a scene's own curtain. A restart or a scene switch closes it. Showing, closing and list edits are outside undo; Remove takes a hold.
+  4. The table window gets only the shown picture's id, at Show, never a name (D-002). Pictures live in the curtain picture store; tests and screenshots use pictures drawn by code (D-010).
+  5. Slices: H1 picture handouts before session 1; H2 item cards and typed handouts with Story tools; later the given list, reveal bit by bit, zoom, pages, NPC pictures and fades.
+- **Why:** Morgan wants letters, notes and a legendary weapon "on screen", and named the failure: "too tedious", "load it from my PC real time". Two copies would halve a page on a 24 × 42 in board. A per-scene list keeps mid-game choice short; Other scenes… covers a letter found in the wrong place without a file dialog. Three fresh-context checks of the spec found undo, curtain-scene and draw-order gaps, all fixed before approval.
+
+## D-051 Dev-only advisories in the build tools are an accepted risk
 
 - **Status:** Accepted (2026-12-15), audit F7, which Morgan accepted on the form inbox: "if it can't be fixed, record the accepted risk in DECISIONS".
 - **Decision:** `npm audit fix` took the 13 advisories to 12 (11 moderate, 1 high) on 2026-12-15; the critical one (cross-spawn) is fixed. The rest come through electron-builder 26 (tar, glob, minimatch), and its newest release, 26.18.0, still carries them; npm's only fix is a downgrade to electron-builder 24.13.3, which isn't taken. The shipped app has none (`npm audit --omit=dev`: 0). Check again when electron-builder updates tar past 8.0.1.
 - **Why:** The tar advisories are about unpacking untrusted archives. electron-builder unpacks the Electron release it downloads from GitHub (not checked further here), on the laptop for `install:linux` and in the manual Windows build. A two-major downgrade of the packager risks the laptop build more than these do.
 
-## D-051 The public repo has no licence for now
+## D-052 The public repo has no licence for now
 
 - **Status:** Accepted (2026-12-15), audit F12, Morgan on the form inbox: "No licence for now: others may look but not reuse".
 - **Decision:** `project-terra` carries no LICENSE file, so others may read it but not reuse it. The SRD 5.2 material in it stays under its own CC BY 4.0, credited in the README (D-010); other sources are in `docs/DATA-SOURCES.md`.
