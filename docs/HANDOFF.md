@@ -8,7 +8,7 @@ Toward session 1 ([PLAN.md](PLAN.md)). Merged: steps 1–7m, map annotation 2A�
 
 ## Just done
 
-- 2026-12-16: handouts planned on the Form inbox; spec [specs/handouts.md](specs/handouts.md) approved (D-050). Next for it: H1 picture handouts (PLAN step 8d), in a fresh session, starting with a mock-up (`ui-mockups`); it must not delay the rehearsal.
+- 2026-12-16: H1 picture handouts mock-up ([page](https://claude.ai/artifact/8N5eaZgcviqJj5NPBTsd1Z)), approved by Morgan in chat 2026-12-16 ("Approved as recommended"). Prep sits in each scene's ⋯ menu (Handouts…, beside Curtain); the Showing bar overlays the thumbnail's bottom so nothing moves; Turn (quarter turn) added beside Flip at Morgan's request (spec and D-050 item 2 updated). Next: a fresh session builds H1 from the spec and this mock-up (WS-02). Mock-up scripts: project files `handouts-planning/mockup-scripts/`.
 - 2026-12-15: master instructions synced v4.3.0 → v10.5.0 (#76) and a repo audit (#77, all 16 fixes accepted); details in [December](archive/handoff-2026-12.md).
 - 2026-12-02: browser demo (`web-demo/`, #69–#75, https://project-terra-demo.vercel.app, built by Vercel from `main`).
 - 2026-11-07 and earlier: [December](archive/handoff-2026-12.md), [November](archive/handoff-2026-11.md), [October](archive/handoff-2026-10.md).
@@ -25,14 +25,14 @@ Toward session 1 ([PLAN.md](PLAN.md)). Merged: steps 1–7m, map annotation 2A�
 3. Still open: calibration keyed to the display id (X11 output ids under XWayland); unplugging the projector drops the table window over the DM window (REHEARSAL.md part 4). Retyping the current turn higher still lets Next turn repeat those it jumped (left as is, D-046 covers lower only). The e2e group move uses a 700 ms hold; watch for flakes.
 3a. Audit 2026-12-15 fixes ([report](audit/2026-12-15-repo.md)): all 16 built in #78; Morgan chose a draft PR before the summary (D-018), no licence (D-052) and Terra's step names (CTX-07 override). Left: propose the CTX-07 override to the master (SRC-06); time the unit suite on the laptop.
 4. After session 1 (PLAN.md): the scenes leftovers, then Sight (doors opening and closing, kept per scene; Look from here; line of sight; more wall kinds), then the library.
-- **Book library** (private repo `project-terra-library`; attach with add_repo; D-010, D-026): 503 MM creatures (6 page-checked, 4 with portraits), 35 Phandelver creatures, 391 PHB spells, 39 DMG treasure tables, 17 magic items, MM habitat lists, Lost Mine maps. How to re-read the book PDFs (Drive files, PDF page = book page + 3 for the MM) is in that repo's README, never here: this repo is public. Never use 5e.tools; book content never goes in this repo, its CI or PR text.
+- **Book library** (private repo `project-terra-library`; attach with add_repo; D-010, D-026): its contents and how to re-read the book PDFs are in that repo's README, never here: this repo is public. Never use 5e.tools; book content never goes in this repo, its CI or PR text.
 
 ## Open questions
 
 - Button size: Morgan thinks buttons could be a little smaller (2026-10-28), but wants to decide after trying the laptop. Keep D-023's 40 px / 56 px until then.
 - Windows SmartScreen warns on the unsigned app ("More info" → "Run anyway"); accepted for now, signing costs money.
 - Table area: plan for a 2 × 3.5 ft board (24 × 42 in), Morgan 2026-10-29; the projected area is measured at the rehearsal. A map bigger than it is dragged under the projector (D-036; saved spots with scenes).
-- Library loose ends: portraits could be touched up on Morgan's PC (320 × 320 in `mm2024.json`); 4 files damaged in Morgan's map zip (listed in `maps/lmop/README.md`); Wave Echo Cave scale unchecked; Flesh Meld and Nellik DCs don't fit their stats (adventure Markdown only, no page to check); wall spells have no template area; spell class lists include Artificer from the source file.
+- Library loose ends: portraits could be touched up (320 × 320 in `mm2024.json`); 4 damaged map files (`maps/lmop/README.md`); Wave Echo Cave scale unchecked; Flesh Meld and Nellik DCs don't fit their stats; wall spells lack a template area; spell lists include Artificer.
 
 ## How to work here
 
